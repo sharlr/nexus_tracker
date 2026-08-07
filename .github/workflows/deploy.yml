@@ -1,0 +1,81 @@
+# Deploy Full Stack — NEXUS RAJAN TRACKER PRO
+# Secrets required: USER, HOST, PASSWORD, SERVER_ENV
+# Domain: https://tr.nexusrajan.dj
+# SERVER_ENV = absolute path on server (e.g. /opt/tracker) — no trailing newline
+
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "frontend/**"
+      - "backend/**"
+      - "nginx/**"
+      - "docker-compose.yml"
+      - ".github/workflows/deploy.yml"
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    name: Build & Deploy Stack
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Normalize deploy path
+        id: deploy
+        env:
+          RAW_PATH: ${{ secrets.SERVER_ENV }}
+        run: |
+          CLEAN=$(printf '%s' "$RAW_PATH" | tr -d '\r\n' | sed 's/[[:space:]]*$//')
+          if [ -z "$CLEAN" ]; then
+            echo "ERROR: SERVER_ENV secret is empty"
+            exit 1
+          fi
+          echo "path=$CLEAN" >> "$GITHUB_OUTPUT"
+
+      - name: Upload stack to server
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.HOST }}
+          username: ${{ secrets.USER }}
+          password: ${{ secrets.PASSWORD }}
+          source: "frontend/,backend/,nginx/,docker-compose.yml"
+          target: ${{ steps.deploy.outputs.path }}
+          overwrite: true
+
+      - name: Rebuild & restart full stack
+        uses: appleboy/ssh-action@v1.2.0
+        env:
+          DEPLOY_PATH: ${{ steps.deploy.outputs.path }}
+        with:
+          host: ${{ secrets.HOST }}
+          username: ${{ secrets.USER }}
+          password: ${{ secrets.PASSWORD }}
+          envs: DEPLOY_PATH
+          script: |
+            set -euo pipefail
+            DEPLOY_PATH=$(printf '%s' "$DEPLOY_PATH" | tr -d '\r\n')
+            cd "$DEPLOY_PATH"
+
+            if [ ! -f .env ]; then
+              echo "ERROR: missing .env at $DEPLOY_PATH/.env"
+              exit 1
+            fi
+
+            docker compose up -d --build \
+              tracker-api \
+              tracker-frontend \
+              tracker-nginx \
+              tracker-postgres-master \
+              tracker-redis
+
+            docker compose ps
+            sleep 5
+            curl -sf -H "Host: tr.nexusrajan.dj" http://127.0.0.1:8010/health \
+              || curl -sf http://127.0.0.1:8010/health \
+              || true
+            echo "Deployed → https://tr.nexusrajan.dj"
