@@ -1,7 +1,7 @@
 # Deploy Full Stack — NEXUS RAJAN TRACKER PRO
 # Secrets required: USER, HOST, PASSWORD, SERVER_ENV
 # Domain: https://tr.nexusrajan.dj
-# SERVER_ENV = absolute path on server (e.g. /opt/tracker) — no trailing newline
+# SERVER_ENV = deploy path on server (e.g. /root) — no trailing newline
 # App secrets live only on the server at $SERVER_ENV/.env (not in GitHub)
 
 name: Deploy
@@ -63,12 +63,18 @@ jobs:
             cd "$DEPLOY_PATH"
 
             if [ ! -f .env ]; then
-              echo "ERROR: missing $DEPLOY_PATH/.env"
-              echo "Create it once on the server with MASTER_DB_PASS, SECRET_KEY, SUPERADMIN_EMAIL, SUPERADMIN_PASSWORD"
+              echo "ERROR: missing $DEPLOY_PATH/.env on the server"
+              echo "App config must live only here (not GitHub). Create $DEPLOY_PATH/.env then re-run."
               exit 1
             fi
 
-            docker compose up -d --build \
+            # All app secrets come from $DEPLOY_PATH/.env (SERVER_ENV)
+            set -a
+            # shellcheck disable=SC1091
+            . ./.env
+            set +a
+
+            docker compose --env-file .env up -d --build \
               tracker-api \
               tracker-frontend \
               tracker-nginx \
