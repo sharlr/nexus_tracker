@@ -1,0 +1,141 @@
+{
+  "name": "NEXUS RAJAN \u2014 Provision New Tenant",
+  "nodes": [
+    {
+      "id": "1",
+      "name": "Webhook \u2014 New Tenant",
+      "type": "n8n-nodes-base.webhook",
+      "position": [
+        240,
+        300
+      ],
+      "parameters": {
+        "path": "provision-tenant",
+        "httpMethod": "POST",
+        "responseMode": "lastNode"
+      },
+      "webhookId": "nexus-provision"
+    },
+    {
+      "id": "2",
+      "name": "Validate input",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        460,
+        300
+      ],
+      "parameters": {
+        "jsCode": "\nconst { slug, company_name, admin_email, admin_password } = $input.item.json;\nif (!slug || !company_name || !admin_email || !admin_password) {\n  throw new Error('Missing required fields: slug, company_name, admin_email, admin_password');\n}\nconst cleanSlug = slug.toLowerCase().replace(/[^a-z0-9_]/g, '_');\nreturn [{ json: { slug: cleanSlug, company_name, admin_email, admin_password } }];\n"
+      }
+    },
+    {
+      "id": "3",
+      "name": "Run provision script",
+      "type": "n8n-nodes-base.executeCommand",
+      "position": [
+        680,
+        300
+      ],
+      "parameters": {
+        "command": "={{ 'SUPERADMIN_EMAIL=' + $env.SUPERADMIN_EMAIL + ' SUPERADMIN_PASSWORD=' + $env.SUPERADMIN_PASSWORD + ' bash /scripts/provision_tenant.sh ' + $json.slug + ' \"' + $json.company_name + '\" ' + $json.admin_email + ' ' + $json.admin_password }}"
+      }
+    },
+    {
+      "id": "4",
+      "name": "Send welcome email",
+      "type": "n8n-nodes-base.emailSend",
+      "position": [
+        900,
+        220
+      ],
+      "parameters": {
+        "fromEmail": "={{ $env.SMTP_USER }}",
+        "toEmail": "={{ $json.admin_email }}",
+        "subject": "Your NEXUS RAJAN TRACKER PRO workspace is ready",
+        "text": "={{ 'Dear ' + $json.company_name + ' team,\\n\\nYour NEXUS RAJAN TRACKER PRO workspace is ready.\\n\\n\ud83c\udf10 Web Admin: https://' + $json.slug + '.tracker.nexusrajan.com/login\\n\ud83d\udce7 Admin Email: ' + $json.admin_email + '\\n\\nMobile Setup:\\n1. Install the HR App APK\\n2. When asked for subdomain, enter: ' + $json.slug + '\\n\\nInstall the Employee App APK\\nWhen asked for subdomain, enter: ' + $json.slug + '\\n\\n\u00a9 Copyright NEXUS RAJAN 2026 DJIBOUTI' }}"
+      }
+    },
+    {
+      "id": "5",
+      "name": "Notify Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        900,
+        380
+      ],
+      "parameters": {
+        "operation": "sendMessage",
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "text": "={{ '\ud83c\udfe2 New tenant provisioned!\\n\\nCompany: ' + $json.company_name + '\\nSubdomain: ' + $json.slug + '\\nAdmin: ' + $json.admin_email + '\\nURL: https://' + $json.slug + '.tracker.nexusrajan.com' }}"
+      }
+    },
+    {
+      "id": "6",
+      "name": "Return success",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "position": [
+        1100,
+        300
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success: true, url: 'https://' + $json.slug + '.tracker.nexusrajan.com', slug: $json.slug } }}"
+      }
+    }
+  ],
+  "connections": {
+    "Webhook \u2014 New Tenant": {
+      "main": [
+        [
+          {
+            "node": "Validate input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate input": {
+      "main": [
+        [
+          {
+            "node": "Run provision script",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run provision script": {
+      "main": [
+        [
+          {
+            "node": "Send welcome email",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Notify Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send welcome email": {
+      "main": [
+        [
+          {
+            "node": "Return success",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

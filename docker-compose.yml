@@ -1,0 +1,110 @@
+# NEXUS RAJAN - TRACKER PRO
+# Docker Compose — runs alongside ERPNext (port 8080) and WordPress (port 9000)
+# © Copyright NEXUS RAJAN 2026 DJIBOUTI
+
+version: "3.9"
+
+services:
+
+  # ── FastAPI Backend ──────────────────────────────────────────────
+  tracker-api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: tracker-api
+    restart: unless-stopped
+    environment:
+      - MASTER_DB_URL=postgresql://tracker_master:${MASTER_DB_PASS}@tracker-postgres-master/tracker_master
+      - SECRET_KEY=${SECRET_KEY}
+      - ALGORITHM=HS256
+      - ACCESS_TOKEN_EXPIRE_MINUTES=1440
+      - UPLOAD_DIR=/uploads
+      - ENV=production
+      - SUPERADMIN_EMAIL=${SUPERADMIN_EMAIL:-admin@nexusrajan.dj}
+      - SUPERADMIN_PASSWORD=${SUPERADMIN_PASSWORD:-changeme}
+      - REDIS_URL=redis://tracker-redis:6379
+    volumes:
+      - tracker_uploads:/uploads
+    networks:
+      - tracker_net
+    depends_on:
+      tracker-postgres-master:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # ── React Frontend (built static files served by nginx) ──────────
+  tracker-frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: tracker-frontend
+    restart: unless-stopped
+    networks:
+      - tracker_net
+
+  # ── PostgreSQL Master DB (tenant registry + per-tenant DBs) ─────
+  tracker-postgres-master:
+    image: postgres:16-alpine
+    container_name: tracker-postgres-master
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: tracker_master
+      POSTGRES_USER: tracker_master
+      POSTGRES_PASSWORD: ${MASTER_DB_PASS}
+    volumes:
+      - tracker_pg_master:/var/lib/postgresql/data
+      - ./backend/init_master.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - tracker_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tracker_master"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── Redis (WebSocket pub/sub + caching) ─────────────────────────
+  tracker-redis:
+    image: redis:7-alpine
+    container_name: tracker-redis
+    restart: unless-stopped
+    command: redis-server --maxmemory 128mb --maxmemory-policy allkeys-lru
+    volumes:
+      - tracker_redis:/data
+    networks:
+      - tracker_net
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  # ── Nginx (routes *.tr.nexusrajan.dj subdomains) ──────────
+  tracker-nginx:
+    image: nginx:1.27-alpine
+    container_name: tracker-nginx
+    restart: unless-stopped
+    ports:
+      - "8010:80"    # Host access — http://localhost:8010
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/conf.d:/etc/nginx/conf.d:ro
+      - tracker_uploads:/uploads:ro
+    networks:
+      - tracker_net
+    depends_on:
+      - tracker-api
+      - tracker-frontend
+
+volumes:
+  tracker_uploads:
+  tracker_pg_master:
+  tracker_redis:
+
+networks:
+  tracker_net:
+    driver: bridge
+    name: tracker_network

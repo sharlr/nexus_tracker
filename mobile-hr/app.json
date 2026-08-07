@@ -1,0 +1,50 @@
+{
+  "expo": {
+    "name": "NEXUS RAJAN HR",
+    "slug": "nexus-tracker-hr",
+    "version": "2.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "android": {
+      "package": "com.nexusrajan.trackerHr",
+      "permissions": [
+        "CAMERA",
+        "READ_EXTERNAL_STORAGE",
+        "NOTIFICATIONS",
+        "ACCESS_FINE_LOCATION",
+        "FOREGROUND_SERVICE",
+        "RECEIVE_BOOT_COMPLETED",
+        "FOREGROUND_SERVICE_LOCATION",
+        "ACCESS_BACKGROUND_LOCATION"
+      ],
+      "targetSdkVersion": 34,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#0D1F3C"
+      }
+    },
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "locationAlwaysAndWhenInUsePermission": "NEXUS RAJAN TRACKER needs location access during your duty hours to record your position.",
+          "locationAlwaysPermission": "NEXUS RAJAN TRACKER needs background location to track during duty hours.",
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true
+        }
+      ],
+      [
+        "expo-task-manager"
+      ],
+      [
+        "expo-notifications"
+      ],
+      [
+        "expo-secure-store"
+      ],
+      [
+        "expo-local-authentication"
+      ]
+    ]
+  }
+}

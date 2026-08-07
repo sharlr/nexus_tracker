@@ -1,0 +1,78 @@
+{
+  "name": "NEXUS RAJAN \u2014 Weekly Docker Cleanup",
+  "nodes": [
+    {
+      "id": "1",
+      "name": "Schedule \u2014 Saturday 4am",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "position": [
+        240,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 4 * * 6"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "2",
+      "name": "Docker prune",
+      "type": "n8n-nodes-base.executeCommand",
+      "position": [
+        460,
+        300
+      ],
+      "parameters": {
+        "command": "docker system prune -f --filter 'until=168h' 2>&1 && docker volume prune -f 2>&1"
+      }
+    },
+    {
+      "id": "3",
+      "name": "Report freed space",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        680,
+        300
+      ],
+      "parameters": {
+        "operation": "sendMessage",
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "text": "={{ '\ud83e\uddf9 Docker cleanup complete\\n\\n' + $json.stdout.slice(0, 300) }}"
+      }
+    }
+  ],
+  "connections": {
+    "Schedule \u2014 Saturday 4am": {
+      "main": [
+        [
+          {
+            "node": "Docker prune",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Docker prune": {
+      "main": [
+        [
+          {
+            "node": "Report freed space",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

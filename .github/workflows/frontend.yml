@@ -1,0 +1,61 @@
+# Deploy Frontend — NEXUS RAJAN TRACKER PRO
+# Secrets required: USER, HOST, PASSWORD, SERVER_ENV
+# Domain: https://tr.nexusrajan.dj
+# SERVER_ENV = absolute path on server (e.g. /opt/tracker)
+
+name: Deploy Frontend
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - "frontend/**"
+      - ".github/workflows/frontend.yml"
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    name: Build & Deploy Frontend
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install dependencies
+        working-directory: frontend
+        run: |
+          if [ -f package-lock.json ]; then npm ci; else npm install; fi
+
+      - name: Build frontend
+        working-directory: frontend
+        run: npm run build
+        env:
+          VITE_APP_DOMAIN: tr.nexusrajan.dj
+
+      - name: Upload frontend source to server
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.HOST }}
+          username: ${{ secrets.USER }}
+          password: ${{ secrets.PASSWORD }}
+          source: "frontend/"
+          target: "${{ secrets.SERVER_ENV }}"
+          overwrite: true
+
+      - name: Rebuild & restart frontend
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.HOST }}
+          username: ${{ secrets.USER }}
+          password: ${{ secrets.PASSWORD }}
+          script: |
+            set -e
+            cd "${{ secrets.SERVER_ENV }}"
+            docker compose up -d --build tracker-frontend tracker-nginx
+            echo "Frontend deployed → https://tr.nexusrajan.dj"

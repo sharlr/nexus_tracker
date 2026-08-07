@@ -1,0 +1,132 @@
+{
+  "name": "NEXUS RAJAN \u2014 Health Monitor",
+  "nodes": [
+    {
+      "id": "1",
+      "name": "Schedule \u2014 every 5 min",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "position": [
+        240,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 5
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "2",
+      "name": "Run health check",
+      "type": "n8n-nodes-base.executeCommand",
+      "position": [
+        460,
+        300
+      ],
+      "parameters": {
+        "command": "bash /scripts/health_check.sh 2>&1"
+      }
+    },
+    {
+      "id": "3",
+      "name": "Parse health output",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        680,
+        300
+      ],
+      "parameters": {
+        "jsCode": "\nconst out = $input.item.json.stdout || '';\nconst get = (key) => (out.match(new RegExp(key + '=(.+)')) || [])[1] || '';\nconst status = get('STATUS');\nconst issues = get('ISSUES');\nconst disk = get('DISK');\nconst memory = get('MEMORY');\nreturn [{ json: { status, issues, disk, memory, isDown: status === 'fail', isWarn: status === 'warn' } }];\n"
+      }
+    },
+    {
+      "id": "4",
+      "name": "Alert if down",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        900,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.isDown }}",
+              "value2": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "5",
+      "name": "Send down alert",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        1120,
+        200
+      ],
+      "parameters": {
+        "operation": "sendMessage",
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "text": "={{ '\ud83d\udea8 NEXUS RAJAN TRACKER PRO \u2014 DOWN\\n\\nIssues: ' + $json.issues + '\\nDisk: ' + $json.disk + '\\nMemory: ' + $json.memory + '\\nTime: ' + new Date().toISOString() }}"
+      }
+    }
+  ],
+  "connections": {
+    "Schedule \u2014 every 5 min": {
+      "main": [
+        [
+          {
+            "node": "Run health check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run health check": {
+      "main": [
+        [
+          {
+            "node": "Parse health output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse health output": {
+      "main": [
+        [
+          {
+            "node": "Alert if down",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alert if down": {
+      "main": [
+        [
+          {
+            "node": "Send down alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

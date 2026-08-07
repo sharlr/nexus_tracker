@@ -1,0 +1,149 @@
+{
+  "name": "NEXUS RAJAN \u2014 Auto Deploy on Git Push",
+  "nodes": [
+    {
+      "id": "1",
+      "name": "Webhook \u2014 Git Push",
+      "type": "n8n-nodes-base.webhook",
+      "position": [
+        240,
+        300
+      ],
+      "parameters": {
+        "path": "deploy",
+        "httpMethod": "POST",
+        "responseMode": "onReceived",
+        "responseData": "firstEntryJson"
+      },
+      "webhookId": "nexus-deploy"
+    },
+    {
+      "id": "2",
+      "name": "Filter \u2014 main branch only",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        460,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.ref }}",
+              "operation": "contains",
+              "value2": "refs/heads/main"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "3",
+      "name": "Run deploy script",
+      "type": "n8n-nodes-base.executeCommand",
+      "position": [
+        680,
+        220
+      ],
+      "parameters": {
+        "command": "bash /scripts/deploy.sh 2>&1"
+      }
+    },
+    {
+      "id": "4",
+      "name": "Parse result",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        900,
+        220
+      ],
+      "parameters": {
+        "jsCode": "\nconst output = $input.item.json.stdout || '';\nconst success = output.includes('SUCCESS');\nconst commit = output.match(/SUCCESS: (.+)/)?.[1] || 'unknown';\nreturn [{ json: { success, commit, output: output.slice(-500) } }];\n"
+      }
+    },
+    {
+      "id": "5",
+      "name": "Notify Telegram \u2014 Success",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        1120,
+        160
+      ],
+      "parameters": {
+        "operation": "sendMessage",
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "text": "={{ '\u2705 NEXUS RAJAN TRACKER PRO\\n\\nDeployment successful\\n\\nCommit: ' + $json.commit + '\\n\\nTime: ' + new Date().toISOString() }}"
+      }
+    },
+    {
+      "id": "6",
+      "name": "Notify Telegram \u2014 Failure",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        1120,
+        320
+      ],
+      "parameters": {
+        "operation": "sendMessage",
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "text": "={{ '\u274c NEXUS RAJAN TRACKER PRO\\n\\nDeployment FAILED\\n\\n' + $json.output }}"
+      }
+    }
+  ],
+  "connections": {
+    "Webhook \u2014 Git Push": {
+      "main": [
+        [
+          {
+            "node": "Filter \u2014 main branch only",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter \u2014 main branch only": {
+      "main": [
+        [
+          {
+            "node": "Run deploy script",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Run deploy script": {
+      "main": [
+        [
+          {
+            "node": "Parse result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse result": {
+      "main": [
+        [
+          {
+            "node": "Notify Telegram \u2014 Success",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Notify Telegram \u2014 Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

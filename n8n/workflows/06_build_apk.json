@@ -1,0 +1,91 @@
+{
+  "name": "NEXUS RAJAN \u2014 Trigger APK Build",
+  "nodes": [
+    {
+      "id": "1",
+      "name": "Webhook \u2014 Build APK",
+      "type": "n8n-nodes-base.webhook",
+      "position": [
+        240,
+        300
+      ],
+      "parameters": {
+        "path": "build-apk",
+        "httpMethod": "POST",
+        "responseMode": "onReceived"
+      },
+      "webhookId": "nexus-build-apk"
+    },
+    {
+      "id": "2",
+      "name": "Trigger EAS \u2014 HR App",
+      "type": "n8n-nodes-base.executeCommand",
+      "position": [
+        460,
+        200
+      ],
+      "parameters": {
+        "command": "cd /opt/tracker/mobile-hr && npx eas-cli build -p android --profile preview --non-interactive --json 2>&1"
+      }
+    },
+    {
+      "id": "3",
+      "name": "Trigger EAS \u2014 Employee App",
+      "type": "n8n-nodes-base.executeCommand",
+      "position": [
+        460,
+        400
+      ],
+      "parameters": {
+        "command": "cd /opt/tracker/mobile-employee && npx eas-cli build -p android --profile preview --non-interactive --json 2>&1"
+      }
+    },
+    {
+      "id": "4",
+      "name": "Notify build started",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        700,
+        300
+      ],
+      "parameters": {
+        "operation": "sendMessage",
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "text": "\ud83d\udcf1 NEXUS RAJAN \u2014 APK builds started\\n\\nHR App and Employee App building on EAS.\\nYou will receive download links when ready."
+      }
+    }
+  ],
+  "connections": {
+    "Webhook \u2014 Build APK": {
+      "main": [
+        [
+          {
+            "node": "Trigger EAS \u2014 HR App",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Trigger EAS \u2014 Employee App",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Trigger EAS \u2014 HR App": {
+      "main": [
+        [
+          {
+            "node": "Notify build started",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

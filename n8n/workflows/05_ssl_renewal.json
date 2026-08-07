@@ -1,0 +1,78 @@
+{
+  "name": "NEXUS RAJAN \u2014 SSL Certificate Renewal",
+  "nodes": [
+    {
+      "id": "1",
+      "name": "Schedule \u2014 weekly Sunday 3am",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "position": [
+        240,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 3 * * 0"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "2",
+      "name": "Renew certificate",
+      "type": "n8n-nodes-base.executeCommand",
+      "position": [
+        460,
+        300
+      ],
+      "parameters": {
+        "command": "bash /scripts/ssl_renew.sh 2>&1"
+      }
+    },
+    {
+      "id": "3",
+      "name": "Notify result",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        680,
+        300
+      ],
+      "parameters": {
+        "operation": "sendMessage",
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "text": "={{ '\ud83d\udd12 SSL Renewal\\n\\n' + $json.stdout }}"
+      }
+    }
+  ],
+  "connections": {
+    "Schedule \u2014 weekly Sunday 3am": {
+      "main": [
+        [
+          {
+            "node": "Renew certificate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Renew certificate": {
+      "main": [
+        [
+          {
+            "node": "Notify result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

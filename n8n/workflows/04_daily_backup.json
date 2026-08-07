@@ -1,0 +1,101 @@
+{
+  "name": "NEXUS RAJAN \u2014 Daily Backup",
+  "nodes": [
+    {
+      "id": "1",
+      "name": "Schedule \u2014 2am daily",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "position": [
+        240,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 2 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "2",
+      "name": "Run backup",
+      "type": "n8n-nodes-base.executeCommand",
+      "position": [
+        460,
+        300
+      ],
+      "parameters": {
+        "command": "bash /scripts/backup.sh 2>&1"
+      }
+    },
+    {
+      "id": "3",
+      "name": "Parse result",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        680,
+        300
+      ],
+      "parameters": {
+        "jsCode": "\nconst out = $input.item.json.stdout || '';\nconst get = (key) => (out.match(new RegExp(key + '=(.+)')) || [])[1] || '?';\nreturn [{ json: {\n  status: get('STATUS'),\n  backed_up: get('BACKED_UP'),\n  failed: get('FAILED'),\n  files: get('REMAINING_FILES'),\n  raw: out.slice(-300)\n} }];\n"
+      }
+    },
+    {
+      "id": "4",
+      "name": "Notify Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        900,
+        300
+      ],
+      "parameters": {
+        "operation": "sendMessage",
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "text": "={{ ($json.status === 'ok' ? '\u2705' : '\u26a0\ufe0f') + ' NEXUS RAJAN \u2014 Daily Backup\\n\\nStatus: ' + $json.status + '\\nDatabases: ' + $json.backed_up + ' backed up, ' + $json.failed + ' failed\\nTotal files: ' + $json.files + '\\nTime: ' + new Date().toISOString() }}"
+      }
+    }
+  ],
+  "connections": {
+    "Schedule \u2014 2am daily": {
+      "main": [
+        [
+          {
+            "node": "Run backup",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run backup": {
+      "main": [
+        [
+          {
+            "node": "Parse result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse result": {
+      "main": [
+        [
+          {
+            "node": "Notify Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
