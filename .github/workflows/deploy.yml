@@ -1,9 +1,12 @@
 # Deploy Full Stack — NEXUS RAJAN TRACKER PRO
-# Secrets required: USER, HOST, PASSWORD, SERVER_ENV
-# Domain: https://tr.nexusrajan.dj
-# SERVER_ENV = parent path on server (e.g. /root) — no trailing newline
-# Everything deploys under $SERVER_ENV/tracker/
-# App secrets live only at $SERVER_ENV/tracker/.env (not in GitHub)
+#
+# Concept:
+#   SERVER_ENV (GitHub secret) = full .env file contents
+#     (MASTER_DB_PASS, SECRET_KEY, SUPERADMIN_EMAIL, SUPERADMIN_PASSWORD, ...)
+#   Code + that .env always land in /root/tracker/ on the server
+#   Docker always reads passwords from /root/tracker/.env
+#
+# GitHub secrets: USER, HOST, PASSWORD, SERVER_ENV
 
 name: Deploy
 
@@ -18,6 +21,9 @@ on:
       - ".github/workflows/deploy.yml"
   workflow_dispatch:
 
+env:
+  DEPLOY_PATH: /root/tracker
+
 jobs:
   deploy:
     name: Build & Deploy Stack
@@ -27,66 +33,60 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Normalize deploy path
-        id: deploy
+      - name: Write .env from SERVER_ENV secret
         env:
-          RAW_PATH: ${{ secrets.SERVER_ENV }}
+          SERVER_ENV: ${{ secrets.SERVER_ENV }}
         run: |
-          BASE=$(printf '%s' "$RAW_PATH" | tr -d '\r\n' | sed 's|/*$||')
-          if [ -z "$BASE" ]; then
-            echo "ERROR: SERVER_ENV secret is empty"
+          if [ -z "$SERVER_ENV" ]; then
+            echo "ERROR: GitHub secret SERVER_ENV is empty — paste the full .env file there"
             exit 1
           fi
-          # Always use $SERVER_ENV/tracker (idempotent if already .../tracker)
-          case "$BASE" in
-            */tracker) DEPLOY_PATH="$BASE" ;;
-            *)         DEPLOY_PATH="$BASE/tracker" ;;
-          esac
-          echo "path=$DEPLOY_PATH" >> "$GITHUB_OUTPUT"
-          echo "Deploy target: $DEPLOY_PATH"
+          # Secret is the full .env body (not a path)
+          printf '%s\n' "$SERVER_ENV" | tr -d '\r' > .env
+          # Drop a trailing blank line noise; keep key=value lines
+          if ! grep -q '^MASTER_DB_PASS=' .env; then
+            echo "ERROR: SERVER_ENV must contain MASTER_DB_PASS=..."
+            exit 1
+          fi
+          if ! grep -q '^SECRET_KEY=' .env; then
+            echo "ERROR: SERVER_ENV must contain SECRET_KEY=..."
+            exit 1
+          fi
+          echo "Prepared .env ($(wc -l < .env) lines)"
 
-      - name: Create tracker folder on server
+      - name: Ensure /root/tracker exists
         uses: appleboy/ssh-action@v1.2.0
-        env:
-          DEPLOY_PATH: ${{ steps.deploy.outputs.path }}
         with:
           host: ${{ secrets.HOST }}
           username: ${{ secrets.USER }}
           password: ${{ secrets.PASSWORD }}
-          envs: DEPLOY_PATH
           script: |
             set -euo pipefail
-            DEPLOY_PATH=$(printf '%s' "$DEPLOY_PATH" | tr -d '\r\n')
-            mkdir -p "$DEPLOY_PATH"
-            echo "Ready: $DEPLOY_PATH"
+            mkdir -p /root/tracker
+            echo "Ready: /root/tracker"
 
-      - name: Upload stack to server
+      - name: Upload code + .env into /root/tracker
         uses: appleboy/scp-action@v0.1.7
         with:
           host: ${{ secrets.HOST }}
           username: ${{ secrets.USER }}
           password: ${{ secrets.PASSWORD }}
-          source: "frontend/,backend/,nginx/,docker-compose.yml"
-          target: ${{ steps.deploy.outputs.path }}
+          source: "frontend/,backend/,nginx/,docker-compose.yml,.env"
+          target: /root/tracker
           overwrite: true
 
-      - name: Rebuild & restart full stack
+      - name: Build & run application
         uses: appleboy/ssh-action@v1.2.0
-        env:
-          DEPLOY_PATH: ${{ steps.deploy.outputs.path }}
         with:
           host: ${{ secrets.HOST }}
           username: ${{ secrets.USER }}
           password: ${{ secrets.PASSWORD }}
-          envs: DEPLOY_PATH
           script: |
             set -euo pipefail
-            DEPLOY_PATH=$(printf '%s' "$DEPLOY_PATH" | tr -d '\r\n')
-            cd "$DEPLOY_PATH"
+            cd /root/tracker
 
             if [ ! -f .env ]; then
-              echo "ERROR: missing $DEPLOY_PATH/.env on the server"
-              echo "Create $DEPLOY_PATH/.env then re-run."
+              echo "ERROR: /root/tracker/.env missing after upload"
               exit 1
             fi
 
@@ -97,9 +97,9 @@ jobs:
               tracker-postgres-master \
               tracker-redis
 
-            docker compose ps
+            docker compose --env-file .env ps
             sleep 5
-            curl -sf -H "Host: tr.nexusrajan.com" http://127.0.0.1:8010/health \
+            curl -sf -H "Host: tr.nexusrajan.dj" http://127.0.0.1:8010/health \
               || curl -sf http://127.0.0.1:8010/health \
               || true
-            echo "Deployed → https://tr.nexusrajan.com"
+            echo "OK → /root/tracker (secrets from SERVER_ENV → .env)"
