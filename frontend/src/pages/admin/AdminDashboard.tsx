@@ -4,6 +4,13 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { hrTeamStatus, getAlerts } from "../../services/api";
 
+const StatCard = ({ val, label, color }: { val: number; label: string; color: string }) => (
+  <div className="bg-white border border-gray-200 rounded-xl p-5">
+    <div className={`text-3xl font-semibold ${color}`}>{val}</div>
+    <div className="text-gray-500 text-sm mt-1">{label}</div>
+  </div>
+);
+
 export default function AdminDashboard() {
   const { t } = useTranslation();
   const [team, setTeam] = useState<any[]>([]);
@@ -21,13 +28,6 @@ export default function AdminDashboard() {
   const active = team.filter(e => e.shift_active);
   const gpsOff = team.filter(e => e.gps_enabled === false);
   const notCheckedIn = team.filter(e => !e.shift_active && e.duty_type !== "off");
-
-  const StatCard = ({ val, label, color }: any) => (
-    <div className="bg-white border border-gray-200 rounded-xl p-5">
-      <div className={`text-3xl font-semibold ${color}`}>{val}</div>
-      <div className="text-gray-500 text-sm mt-1">{label}</div>
-    </div>
-  );
 
   return (
     <div className="p-6">

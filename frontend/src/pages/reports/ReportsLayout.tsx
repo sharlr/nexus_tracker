@@ -1,32 +1,35 @@
 // NEXUS RAJAN TRACKER PRO — ReportsLayout
-// Reports nav tabs + filter bar + export buttons
+// Report hub with nested report pages
 // © Copyright NEXUS RAJAN 2026 DJIBOUTI
-import { useState, useEffect } from "react";
-import { useTranslation } from "react-i18next";
-import api from "../../services/api";
+import { NavLink, Outlet } from "react-router-dom";
+
+const TABS = [
+  { to: "checkin", label: "Check-in" },
+  { to: "visits", label: "Visits" },
+  { to: "location", label: "Location" },
+  { to: "materials", label: "Materials" },
+];
 
 export default function ReportsLayout() {
-  const { t } = useTranslation();
-  const [data, setData] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    // Reports nav tabs + filter bar + export buttons
-    setLoading(false);
-  }, []);
-
   return (
     <div className="p-6">
-      <h1 className="text-xl font-semibold text-gray-900 mb-6">{t("reportslayout")}</h1>
-      <div className="bg-white border border-gray-200 rounded-xl p-8 text-center">
-        <div className="text-gray-400 text-sm">
-          <strong>ReportsLayout</strong> — Reports nav tabs + filter bar + export buttons
-        </div>
-        <div className="text-xs text-gray-300 mt-2">
-          Full implementation connects to /api/v1/* endpoints
-        </div>
+      <h1 className="text-xl font-semibold text-gray-900 mb-4">Reports</h1>
+      <div className="flex gap-2 mb-6 border-b border-gray-200 pb-2">
+        {TABS.map((tab) => (
+          <NavLink
+            key={tab.to}
+            to={tab.to}
+            className={({ isActive }) =>
+              `px-3 py-1.5 text-sm rounded-lg ${
+                isActive ? "bg-blue-50 text-blue-700 font-medium" : "text-gray-500 hover:bg-gray-50"
+              }`
+            }
+          >
+            {tab.label}
+          </NavLink>
+        ))}
       </div>
-      <p className="text-center text-gray-400 text-xs mt-6">© Copyright NEXUS RAJAN 2026 DJIBOUTI</p>
+      <Outlet />
     </div>
   );
 }

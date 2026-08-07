@@ -4,6 +4,13 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { getDashboard } from "../../services/api";
 
+const Stat = ({ val, label, color }: { val: string | number; label: string; color: string }) => (
+  <div className="bg-white border border-gray-200 rounded-xl p-5">
+    <div className={`text-3xl font-semibold ${color}`}>{val}</div>
+    <div className="text-gray-500 text-sm mt-1">{label}</div>
+  </div>
+);
+
 export default function SADashboard() {
   const [loading, setLoading] = useState(true);
   const [tenants, setTenants] = useState<any[]>([]);
@@ -21,13 +28,6 @@ export default function SADashboard() {
 
   const active = tenants.filter((t) => t.is_active).length;
   const inactive = tenants.length - active;
-
-  const Stat = ({ val, label, color }: { val: string | number; label: string; color: string }) => (
-    <div className="bg-white border border-gray-200 rounded-xl p-5">
-      <div className={`text-3xl font-semibold ${color}`}>{val}</div>
-      <div className="text-gray-500 text-sm mt-1">{label}</div>
-    </div>
-  );
 
   if (loading) {
     return <div className="p-6 text-gray-400 text-sm">Loading dashboard…</div>;

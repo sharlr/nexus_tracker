@@ -1,5 +1,6 @@
 // NEXUS RAJAN TRACKER PRO — Root router
 // © Copyright NEXUS RAJAN 2026 DJIBOUTI
+import type { ReactElement } from "react";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { Toaster } from "react-hot-toast";
 import { useAuthStore } from "./store/authStore";
@@ -34,7 +35,7 @@ import VisitsReport from "./pages/reports/VisitsReport";
 import LocationReport from "./pages/reports/LocationReport";
 import MaterialsReport from "./pages/reports/MaterialsReport";
 
-const ProtectedRoute = ({ children, roles }: { children: JSX.Element; roles?: string[] }) => {
+const ProtectedRoute = ({ children, roles }: { children: ReactElement; roles?: string[] }) => {
   const { token, role } = useAuthStore();
   if (!token) {
     const isSA = roles?.includes("superadmin");
@@ -47,7 +48,6 @@ const ProtectedRoute = ({ children, roles }: { children: JSX.Element; roles?: st
 };
 
 export default function App() {
-  const { role } = useAuthStore();
   return (
     <BrowserRouter>
       <Toaster position="top-right" />

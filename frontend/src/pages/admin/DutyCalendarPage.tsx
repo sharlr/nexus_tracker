@@ -4,8 +4,8 @@ import { useState, useEffect } from "react";
 import { useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import toast from "react-hot-toast";
-import { getDutySchedule, upsertDuty, bulkUpsertDuty, deleteDutyDay, getEmployees } from "../../services/api";
-import { format, startOfMonth, endOfMonth, eachDayOfInterval, getDay, getDaysInMonth } from "date-fns";
+import { getDutySchedule, bulkUpsertDuty, getEmployees } from "../../services/api";
+import { format, startOfMonth, getDay, getDaysInMonth } from "date-fns";
 
 const DUTY_COLORS: Record<string, string> = {
   standard: "bg-green-100 text-green-800 border-green-200",
@@ -44,14 +44,6 @@ export default function DutyCalendarPage() {
   const year = curDate.getFullYear();
   const month = curDate.getMonth() + 1;
 
-  useEffect(() => {
-    getEmployees({ role: "field_employee" }).then(r => setEmployees(r.data)).catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    loadSchedule();
-  }, [selectedEmp, year, month]);
-
   const loadSchedule = async () => {
     if (!selectedEmp) return;
     try {
@@ -59,8 +51,18 @@ export default function DutyCalendarPage() {
       const map: Record<string, DutyEntry> = {};
       res.data.forEach((e: DutyEntry) => { map[e.schedule_date] = e; });
       setSchedules(map);
-    } catch {}
+    } catch {
+      /* ignore schedule load errors */
+    }
   };
+
+  useEffect(() => {
+    getEmployees({ role: "field_employee" }).then(r => setEmployees(r.data)).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    void loadSchedule();
+  }, [selectedEmp, year, month]);
 
   const daysInMonth = getDaysInMonth(curDate);
   const firstDow = (getDay(startOfMonth(curDate)) + 6) % 7; // Mon=0
@@ -87,11 +89,10 @@ export default function DutyCalendarPage() {
     const from = new Date(panelForm.date_from + "T00:00:00");
     const to = new Date(panelForm.date_to + "T00:00:00");
     const until = panelForm.repeat === "none" ? to : new Date(panelForm.repeat_until + "T00:00:00");
-    let cur = new Date(from);
+    const cur = new Date(from);
     let iter = 0;
     while (cur <= until && iter < 500) {
       iter++;
-      const dow = (cur.getDay() + 6) % 7; // Mon=0
       if (panelForm.repeat_days.includes(cur.getDay())) {
         entries.push({
           employee_id: selectedEmp,
@@ -144,7 +145,9 @@ export default function DutyCalendarPage() {
     try {
       await bulkUpsertDuty({ employee_id: selectedEmp, entries });
       toast.success("Weekends marked off"); loadSchedule();
-    } catch {}
+    } catch {
+      toast.error("Failed");
+    }
   };
 
   const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];

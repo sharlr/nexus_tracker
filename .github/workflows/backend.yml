@@ -7,7 +7,7 @@ name: Deploy Backend
 
 on:
   push:
-    branches: [main, master]
+    branches: [main]
     paths:
       - "backend/**"
       - "docker-compose.yml"
