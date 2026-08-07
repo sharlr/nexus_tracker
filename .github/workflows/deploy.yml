@@ -99,7 +99,7 @@ jobs:
 
             docker compose ps
             sleep 5
-            curl -sf -H "Host: tr.nexusrajan.dj" http://127.0.0.1:8010/health \
+            curl -sf -H "Host: tr.nexusrajan.com" http://127.0.0.1:8010/health \
               || curl -sf http://127.0.0.1:8010/health \
               || true
-            echo "Deployed → https://tr.nexusrajan.dj"
+            echo "Deployed → https://tr.nexusrajan.com"
