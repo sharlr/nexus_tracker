@@ -1,11 +1,8 @@
 # Deploy Full Stack — NEXUS RAJAN TRACKER PRO
-# Secrets required:
-#   USER, HOST, PASSWORD, SERVER_ENV
-#   MASTER_DB_PASS, SECRET_KEY
-# Optional secrets:
-#   SUPERADMIN_EMAIL, SUPERADMIN_PASSWORD
+# Secrets required: USER, HOST, PASSWORD, SERVER_ENV
 # Domain: https://tr.nexusrajan.dj
 # SERVER_ENV = absolute path on server (e.g. /opt/tracker) — no trailing newline
+# App secrets live only on the server at $SERVER_ENV/.env (not in GitHub)
 
 name: Deploy
 
@@ -41,40 +38,13 @@ jobs:
           fi
           echo "path=$CLEAN" >> "$GITHUB_OUTPUT"
 
-      - name: Build server .env from secrets
-        env:
-          MASTER_DB_PASS: ${{ secrets.MASTER_DB_PASS }}
-          SECRET_KEY: ${{ secrets.SECRET_KEY }}
-          SUPERADMIN_EMAIL: ${{ secrets.SUPERADMIN_EMAIL }}
-          SUPERADMIN_PASSWORD: ${{ secrets.SUPERADMIN_PASSWORD }}
-        run: |
-          MASTER_DB_PASS=$(printf '%s' "$MASTER_DB_PASS" | tr -d '\r\n')
-          SECRET_KEY=$(printf '%s' "$SECRET_KEY" | tr -d '\r\n')
-          SUPERADMIN_EMAIL=$(printf '%s' "${SUPERADMIN_EMAIL:-admin@nexusrajan.dj}" | tr -d '\r\n')
-          SUPERADMIN_PASSWORD=$(printf '%s' "${SUPERADMIN_PASSWORD:-changeme}" | tr -d '\r\n')
-
-          if [ -z "$MASTER_DB_PASS" ] || [ -z "$SECRET_KEY" ]; then
-            echo "ERROR: add GitHub secrets MASTER_DB_PASS and SECRET_KEY"
-            exit 1
-          fi
-
-          umask 077
-          cat > .env <<EOF
-          MASTER_DB_PASS=${MASTER_DB_PASS}
-          SECRET_KEY=${SECRET_KEY}
-          SUPERADMIN_EMAIL=${SUPERADMIN_EMAIL}
-          SUPERADMIN_PASSWORD=${SUPERADMIN_PASSWORD}
-          EOF
-          # strip accidental leading spaces from heredoc lines
-          sed -i 's/^[[:space:]]*//' .env
-
       - name: Upload stack to server
         uses: appleboy/scp-action@v0.1.7
         with:
           host: ${{ secrets.HOST }}
           username: ${{ secrets.USER }}
           password: ${{ secrets.PASSWORD }}
-          source: "frontend/,backend/,nginx/,docker-compose.yml,.env"
+          source: "frontend/,backend/,nginx/,docker-compose.yml"
           target: ${{ steps.deploy.outputs.path }}
           overwrite: true
 
@@ -93,7 +63,8 @@ jobs:
             cd "$DEPLOY_PATH"
 
             if [ ! -f .env ]; then
-              echo "ERROR: missing .env at $DEPLOY_PATH/.env"
+              echo "ERROR: missing $DEPLOY_PATH/.env"
+              echo "Create it once on the server with MASTER_DB_PASS, SECRET_KEY, SUPERADMIN_EMAIL, SUPERADMIN_PASSWORD"
               exit 1
             fi
 
