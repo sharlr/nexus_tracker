@@ -1,8 +1,9 @@
 # Deploy Full Stack — NEXUS RAJAN TRACKER PRO
 # Secrets required: USER, HOST, PASSWORD, SERVER_ENV
 # Domain: https://tr.nexusrajan.dj
-# SERVER_ENV = deploy path on server (e.g. /root) — no trailing newline
-# App secrets live only on the server at $SERVER_ENV/.env (not in GitHub)
+# SERVER_ENV = parent path on server (e.g. /root) — no trailing newline
+# Everything deploys under $SERVER_ENV/tracker/
+# App secrets live only at $SERVER_ENV/tracker/.env (not in GitHub)
 
 name: Deploy
 
@@ -31,12 +32,33 @@ jobs:
         env:
           RAW_PATH: ${{ secrets.SERVER_ENV }}
         run: |
-          CLEAN=$(printf '%s' "$RAW_PATH" | tr -d '\r\n' | sed 's/[[:space:]]*$//')
-          if [ -z "$CLEAN" ]; then
+          BASE=$(printf '%s' "$RAW_PATH" | tr -d '\r\n' | sed 's|/*$||')
+          if [ -z "$BASE" ]; then
             echo "ERROR: SERVER_ENV secret is empty"
             exit 1
           fi
-          echo "path=$CLEAN" >> "$GITHUB_OUTPUT"
+          # Always use $SERVER_ENV/tracker (idempotent if already .../tracker)
+          case "$BASE" in
+            */tracker) DEPLOY_PATH="$BASE" ;;
+            *)         DEPLOY_PATH="$BASE/tracker" ;;
+          esac
+          echo "path=$DEPLOY_PATH" >> "$GITHUB_OUTPUT"
+          echo "Deploy target: $DEPLOY_PATH"
+
+      - name: Create tracker folder on server
+        uses: appleboy/ssh-action@v1.2.0
+        env:
+          DEPLOY_PATH: ${{ steps.deploy.outputs.path }}
+        with:
+          host: ${{ secrets.HOST }}
+          username: ${{ secrets.USER }}
+          password: ${{ secrets.PASSWORD }}
+          envs: DEPLOY_PATH
+          script: |
+            set -euo pipefail
+            DEPLOY_PATH=$(printf '%s' "$DEPLOY_PATH" | tr -d '\r\n')
+            mkdir -p "$DEPLOY_PATH"
+            echo "Ready: $DEPLOY_PATH"
 
       - name: Upload stack to server
         uses: appleboy/scp-action@v0.1.7
@@ -64,15 +86,9 @@ jobs:
 
             if [ ! -f .env ]; then
               echo "ERROR: missing $DEPLOY_PATH/.env on the server"
-              echo "App config must live only here (not GitHub). Create $DEPLOY_PATH/.env then re-run."
+              echo "Create $DEPLOY_PATH/.env then re-run."
               exit 1
             fi
-
-            # All app secrets come from $DEPLOY_PATH/.env (SERVER_ENV)
-            set -a
-            # shellcheck disable=SC1091
-            . ./.env
-            set +a
 
             docker compose --env-file .env up -d --build \
               tracker-api \
