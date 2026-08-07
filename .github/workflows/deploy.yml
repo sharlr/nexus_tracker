@@ -41,18 +41,54 @@ jobs:
             echo "ERROR: GitHub secret SERVER_ENV is empty — paste the full .env file there"
             exit 1
           fi
-          # Secret is the full .env body (not a path)
-          printf '%s\n' "$SERVER_ENV" | tr -d '\r' > .env
-          # Drop a trailing blank line noise; keep key=value lines
-          if ! grep -q '^MASTER_DB_PASS=' .env; then
-            echo "ERROR: SERVER_ENV must contain MASTER_DB_PASS=..."
+
+          # Full .env body from secret (not a path like /root)
+          printf '%s\n' "$SERVER_ENV" | tr -d '\r' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | sed '/^$/d' > .env.raw
+
+          # If someone saved a path by mistake, fail clearly
+          if [ "$(wc -l < .env.raw)" -eq 1 ] && ! grep -q '=' .env.raw; then
+            echo "ERROR: SERVER_ENV looks like a path, not a .env file"
+            echo "Paste the full .env contents into the SERVER_ENV secret"
             exit 1
           fi
-          if ! grep -q '^SECRET_KEY=' .env; then
-            echo "ERROR: SERVER_ENV must contain SECRET_KEY=..."
+
+          # Keep only KEY=VALUE lines; normalize keys
+          awk -F= '
+            /^[#]/ || NF < 2 { next }
+            {
+              key=$1; sub(/^[ \t]+/, "", key); sub(/[ \t]+$/, "", key)
+              val=substr($0, index($0, "=")+1); sub(/^[ \t]+/, "", val)
+              if (key != "") print key "=" val
+            }
+          ' .env.raw > .env
+
+          get_val() { grep -m1 "^$1=" .env | cut -d= -f2- || true; }
+
+          MASTER_DB_PASS=$(get_val MASTER_DB_PASS)
+          SECRET_KEY=$(get_val SECRET_KEY)
+          SUPERADMIN_EMAIL=$(get_val SUPERADMIN_EMAIL)
+          SUPERADMIN_PASSWORD=$(get_val SUPERADMIN_PASSWORD)
+
+          # Fill optional defaults if missing
+          SUPERADMIN_EMAIL=${SUPERADMIN_EMAIL:-admin@nexusrajan.dj}
+          SUPERADMIN_PASSWORD=${SUPERADMIN_PASSWORD:-changeme}
+
+          if [ -z "$MASTER_DB_PASS" ] || [ -z "$SECRET_KEY" ]; then
+            echo "ERROR: SERVER_ENV must include MASTER_DB_PASS and SECRET_KEY"
+            echo "Present keys: $(cut -d= -f1 .env | tr '\n' ' ')"
             exit 1
           fi
-          echo "Prepared .env ($(wc -l < .env) lines)"
+
+          umask 077
+          cat > .env <<EOF
+          MASTER_DB_PASS=${MASTER_DB_PASS}
+          SECRET_KEY=${SECRET_KEY}
+          SUPERADMIN_EMAIL=${SUPERADMIN_EMAIL}
+          SUPERADMIN_PASSWORD=${SUPERADMIN_PASSWORD}
+          EOF
+          sed -i 's/^[[:space:]]*//' .env
+          rm -f .env.raw
+          echo "Prepared .env OK"
 
       - name: Ensure /root/tracker exists
         uses: appleboy/ssh-action@v1.2.0
