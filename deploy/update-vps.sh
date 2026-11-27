@@ -62,6 +62,5 @@ for i in $(seq 1 45); do
   [ "$code" = "400" ] && break; sleep 2
 done
 if [ "$code" = "400" ]; then echo "API check       : new version is live"; else echo "API check       : FAILED ($code) - see: docker logs tracker-api"; fi
-docker logs tracker-api"; fi
 docker logs tracker-api 2>&1 | grep -iE "migration failed|error" | tail -5 || true
 echo "Done. Open https://tr.nexusrajan.com and press Ctrl+F5."
