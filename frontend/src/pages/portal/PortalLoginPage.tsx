@@ -4,9 +4,10 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
-import { getTenantInfo, portalLogin } from "../../services/api";
+import { portalLogin } from "../../services/api";
 import { useAuthStore } from "../../store/authStore";
 import LanguageSwitch from "../../components/LanguageSwitch";
+import { useCompanyCode } from "../../lib/company";
 
 export default function PortalLoginPage() {
   const { t } = useTranslation();
@@ -15,21 +16,19 @@ export default function PortalLoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
-  const [tenant, setTenant] = useState<any>(null);
-  const slug = window.location.hostname.split(".")[0];
+  const company = useCompanyCode();
+  const tenant = company.info;
 
-  useEffect(() => {
-    if (token && role === "customer") { nav("/portal"); return; }
-    localStorage.setItem("nt_slug", slug);
-    getTenantInfo().then(r => setTenant(r.data)).catch(() => {});
-  }, []);
+  useEffect(() => { if (token && role === "customer") nav("/portal"); }, []);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!company.slug) { toast.error(t("Enter your company code")); return; }
     setLoading(true);
+    company.select();
     try {
       const d = (await portalLogin(email, password)).data;
-      setAuth({ token: d.access_token, role: "customer", fullName: d.full_name, slug, tenantName: d.client_name, tenantLogo: d.tenant_logo });
+      setAuth({ token: d.access_token, role: "customer", fullName: d.full_name, slug: company.slug, tenantName: d.client_name, tenantLogo: d.tenant_logo });
       nav("/portal");
     } catch { toast.error(t("Invalid email or password")); }
     finally { setLoading(false); }
@@ -46,6 +45,12 @@ export default function PortalLoginPage() {
         </div>
         <div className="space-y-3 p-6">
           <div><h1 className="font-semibold">{t("Sign in")}</h1><p className="text-xs text-muted">{t("Use the email registered with your account")}</p></div>
+          {!company.fromHost && (
+            <label className="block text-xs font-medium">{t("Company code")}
+              <input className="input mt-1" required value={company.code} onChange={e => company.setCode(e.target.value)} onBlur={() => company.lookup()}
+                autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="demo" />
+            </label>
+          )}
           <label className="block text-xs font-medium">{t("Email")}
             <input className="input mt-1" type="email" required autoComplete="username" value={email} onChange={e => setEmail(e.target.value)} />
           </label>
