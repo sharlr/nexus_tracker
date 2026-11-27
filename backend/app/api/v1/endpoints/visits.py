@@ -52,6 +52,9 @@ async def list_clients(db: AsyncSession = Depends(get_tenant_session), user = De
 async def start_visit(req: StartVisitRequest, db: AsyncSession = Depends(get_tenant_session),
                       user = Depends(get_current_user)):
     emp_id = int(user["sub"])
+    allowed = await db.execute(text("SELECT feat_visits FROM users WHERE id=:id"), {"id": emp_id})
+    if allowed.scalar() is False:
+        raise HTTPException(403, "Visit logging is turned off for your account")
     row = await db.execute(text("""
         INSERT INTO client_visits (employee_id, client_id, shift_id, checkin_lat, checkin_lng)
         VALUES (:eid, :cid, :sid, :lat, :lng) RETURNING id
@@ -64,6 +67,8 @@ async def start_visit(req: StartVisitRequest, db: AsyncSession = Depends(get_ten
 async def end_visit(visit_id: int, req: EndVisitRequest, db: AsyncSession = Depends(get_tenant_session),
                     user = Depends(get_current_user)):
     emp_id = int(user["sub"])
+    if req.rating is not None and not 1 <= req.rating <= 5:
+        raise HTTPException(400, "Rating must be between 1 and 5")
     await db.execute(text("""
         UPDATE client_visits SET checked_out_at=NOW(), checkout_lat=:lat, checkout_lng=:lng,
             rating=:rating, notes=:notes, signature_url=:sig, is_active=FALSE
@@ -168,3 +173,28 @@ async def add_material(visit_id: int, materials: List[MaterialRequest],
         """), {"vid": visit_id, "eid": emp_id, "item": m.item_name, "qty": m.quantity, "unit": m.unit})
     await db.commit()
     return {"message": f"{len(materials)} materials recorded"}
+
+
+@router.post("/{visit_id}/signature")
+async def add_signature(visit_id: int, file: UploadFile = File(...),
+                        db: AsyncSession = Depends(get_tenant_session),
+                        user = Depends(get_current_user)):
+    """Customer signature captured on the phone (PNG). Only the visit's own employee can attach it."""
+    emp_id = int(user["sub"])
+    owner = (await db.execute(text("SELECT employee_id FROM client_visits WHERE id=:v"), {"v": visit_id})).scalar()
+    if owner is None:
+        raise HTTPException(404, "Visit not found")
+    if owner != emp_id:
+        raise HTTPException(403, "Insufficient permissions")
+    data = await file.read()
+    if len(data) > 2_000_000 or not data.startswith(b"\x89PNG"):
+        raise HTTPException(400, "Invalid signature image")
+    fname = f"signature_{visit_id}_{uuid.uuid4().hex[:10]}.png"
+    path = os.path.join(settings.UPLOAD_DIR, "visits", fname)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    async with aiofiles.open(path, "wb") as out:
+        await out.write(data)
+    url = f"/uploads/visits/{fname}"
+    await db.execute(text("UPDATE client_visits SET signature_url=:u WHERE id=:v"), {"u": url, "v": visit_id})
+    await db.commit()
+    return {"signature_url": url}

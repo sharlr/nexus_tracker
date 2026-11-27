@@ -1,110 +1,106 @@
-// NEXUS RAJAN TRACKER EMPLOYEE — Check-in / Check-out screen
-// GPS tracking runs independently — these are admin events only
-// © Copyright NEXUS RAJAN 2026 DJIBOUTI
-import React, { useState, useEffect } from "react";
-import { View, Text, TouchableOpacity, ActivityIndicator, StyleSheet, Alert } from "react-native";
-import * as Location from "expo-location";
+// GPS check-in / check-out (guide: one big button, telemetry card, shortcut to start a visit)
+import React, { useCallback, useState } from "react";
+import { View, Text, TouchableOpacity, StyleSheet, Alert, ScrollView, ActivityIndicator } from "react-native";
+import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import { useTranslation } from "react-i18next";
-import { checkIn, checkOut, getTodayShift } from "../services/api";
+import { Card, Row } from "../core/ui";
+import { C } from "../core/theme";
+import { checkIn, checkOut, getTodayShift, getMyRoute } from "../core/api";
+import { currentPosition, telemetry } from "../core/device";
+import { setShiftActive, cachedProfile, refreshProfile } from "../core/profile";
+import { startTracking } from "../tasks/gpsTask";
+import { errText, fmtTime, fmtDuration, km, minutesSince, todayISO } from "../core/format";
 
 export default function CheckInScreen() {
   const { t } = useTranslation();
+  const nav = useNavigation();
   const [shift, setShift] = useState(null);
-  const [loading, setLoading] = useState(false);
+  const [last, setLast] = useState(null);
+  const [kmToday, setKmToday] = useState(0);
+  const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    getTodayShift().then(r => setShift(r.data)).catch(()=>{});
-  }, []);
-
-  const getLocation = async () => {
-    const { status } = await Location.requestForegroundPermissionsAsync();
-    if (status !== "granted") throw new Error("Location permission denied");
-    const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
-    return loc.coords;
+  const load = async () => {
+    const r = await getTodayShift().catch(() => null);
+    setShift(r?.data || null);
+    const me = cachedProfile() || (await refreshProfile().catch(() => null))?.me;
+    if (me) getMyRoute(me.id, todayISO()).then(x => setKmToday(x.data.total_km || 0)).catch(() => {});
   };
+  useFocusEffect(useCallback(() => { load(); }, []));
 
-  const handleCheckIn = async () => {
-    setLoading(true);
+  const record = async (kind) => {
+    setBusy(true);
     try {
-      const coords = await getLocation();
-      await checkIn({ latitude: coords.latitude, longitude: coords.longitude });
-      const r = await getTodayShift(); setShift(r.data);
-      Alert.alert("Checked in", "Your shift has started. GPS tracking continues independently.");
-    } catch (e) { Alert.alert("Error", e.message); }
-    finally { setLoading(false); }
+      const pos = await currentPosition();
+      const tel = await telemetry();
+      const payload = { latitude: pos.latitude, longitude: pos.longitude, accuracy: pos.accuracy, ...tel };
+      if (kind === "in") {
+        await checkIn(payload);
+        await setShiftActive(true);
+        startTracking().catch(() => {});
+      } else {
+        const r = await checkOut(payload);
+        await setShiftActive(false);
+        Alert.alert(t("Checked out"), t("Distance: {{km}} · Time: {{time}}", { km: km(r.data.total_km), time: fmtDuration(r.data.total_minutes) }));
+      }
+      setLast({ ...payload, at: new Date().toISOString(), kind });
+      await load();
+    } catch (e) {
+      const msg = e.message === "location_denied" ? t("Location permission is needed to check in.")
+        : e.message === "no_position" ? t("Your position could not be found. Go outside or turn GPS on and try again.")
+        : errText(e, kind === "in" ? "Check-in failed" : "Check-out failed");
+      Alert.alert(t("Error"), msg);
+    } finally { setBusy(false); }
   };
 
-  const handleCheckOut = async () => {
-    setLoading(true);
-    try {
-      const coords = await getLocation();
-      const r = await checkOut({ latitude: coords.latitude, longitude: coords.longitude });
-      const updated = await getTodayShift(); setShift(updated.data);
-      Alert.alert("Checked out",
-        `Shift ended.\n\nDistance: ${r.data.total_km} km\nDuration: ${Math.round(r.data.total_minutes/60*10)/10} hrs\n\nNote: GPS tracking continues until your duty end time.`);
-    } catch (e) { Alert.alert("Error", e.message); }
-    finally { setLoading(false); }
-  };
+  const active = !!shift?.is_active;
+  const confirmOut = () => Alert.alert(t("Check Out"), t("End your shift now?"), [
+    { text: t("Cancel"), style: "cancel" }, { text: t("Check Out"), style: "destructive", onPress: () => record("out") },
+  ]);
 
   return (
-    <View style={styles.container}>
-      <View style={styles.card}>
-        <Text style={styles.sectionTitle}>Shift status</Text>
-        {shift ? (<>
-          <View style={styles.row}><Text style={styles.lbl}>Check-in</Text>
-            <Text style={styles.val}>{shift.checked_in_at?.slice(11,16)||"—"}</Text></View>
-          <View style={styles.row}><Text style={styles.lbl}>Check-out</Text>
-            <Text style={styles.val}>{shift.checked_out_at?.slice(11,16)||"—"}</Text></View>
-          <View style={styles.row}><Text style={styles.lbl}>Distance</Text>
-            <Text style={styles.val}>{shift.total_km||0} km</Text></View>
-        </>) : <Text style={styles.noShift}>No shift today</Text>}
+    <ScrollView contentContainerStyle={{ paddingBottom: 24 }}>
+      <View style={st.center}>
+        <TouchableOpacity accessibilityRole="button" onPress={active ? confirmOut : () => record("in")} disabled={busy}
+          style={[st.big, { backgroundColor: active ? C.red : C.brand }, busy && { opacity: 0.7 }]}>
+          {busy ? <ActivityIndicator color="#fff" size="large" /> : (
+            <>
+              <Text style={{ fontSize: 40 }}>{active ? "⏹" : "📍"}</Text>
+              <Text style={st.bigText}>{active ? t("Check Out Now") : t("Check In Now")}</Text>
+            </>
+          )}
+        </TouchableOpacity>
+        <Text style={st.hint}>{t("Records GPS, battery, GPS status and network type")}</Text>
       </View>
 
-      <View style={styles.note}>
-        <Text style={styles.noteTitle}>📡 GPS tracking</Text>
-        <Text style={styles.noteText}>Your GPS is recording throughout your duty window, regardless of check-in status. Check-in and check-out are administrative records only.</Text>
-      </View>
+      <Card title={t("Today's shift")}>
+        <Row label={t("Check-in")} value={shift?.checked_in_at ? fmtTime(shift.checked_in_at) : "—"} />
+        <Row label={t("Check-out")} value={shift?.checked_out_at ? fmtTime(shift.checked_out_at) : active ? t("Active") : "—"} valueStyle={active ? { color: C.green } : null} />
+        <Row label={t("Time")} value={shift ? fmtDuration(active ? minutesSince(shift.checked_in_at) : shift.total_minutes) : "—"} />
+        <Row label={t("KM today")} value={km(kmToday)} valueStyle={{ color: C.brand }} last />
+      </Card>
 
-      {!shift?.is_active ? (
-        <TouchableOpacity style={[styles.mainBtn, styles.checkInBtn, loading&&{opacity:0.6}]}
-          onPress={handleCheckIn} disabled={loading || !!shift?.checked_in_at}>
-          {loading?<ActivityIndicator color="#fff"/>:<>
-            <Text style={styles.btnIcon}>▶</Text>
-            <Text style={styles.btnText}>{t("check_in")}</Text>
-          </>}
-        </TouchableOpacity>
-      ) : (
-        <TouchableOpacity style={[styles.mainBtn, styles.checkOutBtn, loading&&{opacity:0.6}]}
-          onPress={handleCheckOut} disabled={loading}>
-          {loading?<ActivityIndicator color="#fff"/>:<>
-            <Text style={styles.btnIcon}>⏹</Text>
-            <Text style={styles.btnText}>{t("check_out")}</Text>
-          </>}
-        </TouchableOpacity>
+      {last && (
+        <Card title={`✓ ${last.kind === "in" ? t("Last check-in") : t("Last check-out")} — ${fmtTime(last.at)}`}>
+          <Row label={t("Location")} value={`${last.latitude.toFixed(4)}, ${last.longitude.toFixed(4)}`} />
+          <Row label={t("Battery")} value={last.battery_level != null ? `${last.battery_level}%` : "—"} valueStyle={{ color: (last.battery_level ?? 100) <= 20 ? C.red : C.green }} />
+          <Row label="GPS" value={last.gps_enabled ? t("Background ✓") : t("Off")} valueStyle={{ color: last.gps_enabled ? C.green : C.red }} />
+          <Row label={t("Network")} value={last.network_type} />
+          <Row label={t("Device")} value={last.phone_model} last />
+        </Card>
       )}
-      <Text style={styles.copy}>© Copyright NEXUS RAJAN 2026 DJIBOUTI</Text>
-    </View>
+
+      <TouchableOpacity style={st.visit} onPress={() => nav.navigate("Visits", { start: Date.now() })}>
+        <Text style={st.visitText}>{t("At a client? Start a Visit →")}</Text>
+      </TouchableOpacity>
+    </ScrollView>
   );
 }
 
-const styles = StyleSheet.create({
-  container:{flex:1,backgroundColor:"#F8FAFC",padding:16},
-  card:{backgroundColor:"#fff",borderRadius:14,padding:16,marginBottom:12,
-    shadowColor:"#000",shadowOpacity:0.04,shadowRadius:6,elevation:2},
-  sectionTitle:{fontSize:14,fontWeight:"700",color:"#111827",marginBottom:12},
-  row:{flexDirection:"row",justifyContent:"space-between",paddingVertical:10,
-    borderBottomWidth:0.5,borderBottomColor:"#F3F4F6"},
-  lbl:{fontSize:13,color:"#6B7280"},val:{fontSize:13,fontWeight:"600",color:"#111827"},
-  noShift:{textAlign:"center",color:"#9CA3AF",paddingVertical:8},
-  note:{backgroundColor:"#EFF6FF",borderRadius:12,padding:14,marginBottom:20,
-    borderWidth:1,borderColor:"#BFDBFE"},
-  noteTitle:{fontSize:13,fontWeight:"700",color:"#1E40AF",marginBottom:6},
-  noteText:{fontSize:12,color:"#1E3A8A",lineHeight:18},
-  mainBtn:{height:64,borderRadius:18,flexDirection:"row",alignItems:"center",
-    justifyContent:"center",gap:12},
-  checkInBtn:{backgroundColor:"#16A34A"},
-  checkOutBtn:{backgroundColor:"#DC2626"},
-  btnIcon:{color:"#fff",fontSize:20},
-  btnText:{color:"#fff",fontSize:18,fontWeight:"800"},
-  copy:{textAlign:"center",color:"#D1D5DB",fontSize:10,marginTop:"auto",paddingVertical:16},
+const st = StyleSheet.create({
+  center: { alignItems: "center", paddingTop: 24, paddingBottom: 8 },
+  big: { width: 190, height: 190, borderRadius: 95, alignItems: "center", justifyContent: "center", elevation: 6, shadowColor: C.brand, shadowOpacity: 0.3, shadowRadius: 12 },
+  bigText: { color: "#fff", fontSize: 16, fontWeight: "800", marginTop: 6 },
+  hint: { fontSize: 12, color: C.muted, marginTop: 12 },
+  visit: { marginHorizontal: 12, marginTop: 12, padding: 14, borderRadius: 10, backgroundColor: C.brandLight, borderWidth: 1, borderColor: "#BBD9F8", alignItems: "center" },
+  visitText: { color: C.brandDark, fontWeight: "700" },
 });

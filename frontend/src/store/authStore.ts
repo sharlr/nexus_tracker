@@ -25,7 +25,7 @@ export const useAuthStore = create<AuthState>()(
         if (data.slug) localStorage.setItem("nt_slug", data.slug);
       },
       logout: () => {
-        localStorage.clear();
+        ["nt_auth", "nt_token", "nt_slug"].forEach(k => localStorage.removeItem(k)); // keep the language choice
         set({ token: null, role: null, fullName: null, slug: null, tenantName: null, tenantLogo: null });
       },
     }),

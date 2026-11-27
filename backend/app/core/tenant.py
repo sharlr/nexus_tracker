@@ -1,7 +1,9 @@
 # NEXUS RAJAN TRACKER PRO — Tenant middleware & resolver
 # Reads X-Tenant-Slug header injected by Nginx, resolves to DB connection
 # © Copyright NEXUS RAJAN 2026 DJIBOUTI
-from fastapi import Header, HTTPException, Depends
+from fastapi import Header, HTTPException, Depends, Request
+from jose import JWTError
+from .security import decode_token
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import text
 from typing import Optional, AsyncGenerator
@@ -44,8 +46,20 @@ async def resolve_tenant(
     _tenant_cache[slug] = result
     return result
 
-async def get_tenant_session(tenant: dict = Depends(resolve_tenant)):
+async def get_tenant_session(request: Request, tenant: dict = Depends(resolve_tenant),
+                             authorization: Optional[str] = Header(default=None)):
     """FastAPI dependency — yields an AsyncSession connected to tenant's DB."""
+    # All tenants share one signing key, so a token must be checked against the tenant it is used on.
+    if authorization and authorization.lower().startswith("bearer "):
+        try:
+            claims = decode_token(authorization[7:])
+        except JWTError:
+            claims = None  # the endpoint's own auth dependency answers 401
+        if claims:
+            if claims.get("tenant") != tenant["slug"]:
+                raise HTTPException(status_code=403, detail="Token does not belong to this company")
+            if claims.get("role") == "customer" and not request.url.path.startswith("/api/v1/portal"):
+                raise HTTPException(status_code=403, detail="Customers can only use the portal")
     _, SessionMaker = await get_tenant_engine(
         tenant["db_name"], tenant["db_user"], tenant["db_pass"]
     )

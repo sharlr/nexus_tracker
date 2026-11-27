@@ -1,190 +1,102 @@
-// NEXUS RAJAN TRACKER HR — Home dashboard
-// Shows online/offline status, flushes queued data when online
-// © Copyright NEXUS RAJAN 2026 DJIBOUTI
-import React, { useState, useEffect, useCallback } from "react";
+// HR home: KPIs, live team map, latest alerts
+import React, { useCallback, useState } from "react";
 import { View, Text, ScrollView, RefreshControl, TouchableOpacity, StyleSheet } from "react-native";
-import { useFocusEffect } from "@react-navigation/native";
-import NetInfo from "@react-native-community/netinfo";
+import { useFocusEffect, useNavigation } from "@react-navigation/native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { useTranslation } from "react-i18next";
-import { getTeamStatus, getAlerts } from "../services/api";
-import { flushOfflineQueue } from "../services/offlineQueue";
+import { Card, Badge, Empty } from "../core/ui";
+import { C, initials } from "../core/theme";
+import { getTeamStatus, getAlerts, getMe } from "../core/api";
+import { alertMessage, ALERT_TYPES } from "../core/alertText";
+import { fmtTime } from "../core/format";
+import { STATUS, statusOf } from "../core/teamStatus";
+import LeafletMap from "../core/LeafletMap";
 
-const STATUS_COLOR = {
-  active:"#22C55E", not_checkin:"#F59E0B",
-  gps_off:"#EF4444", off:"#9CA3AF"
-};
-const PIN = { active:"🟢", not_checkin:"🟡", gps_off:"🔴", off:"⚫" };
-
-function getEmpStatus(emp) {
-  if (!emp.duty_type || emp.duty_type === "off") return "off";
-  if (emp.gps_enabled === false) return "gps_off";
-  if (emp.shift_active) return "active";
-  return "not_checkin";
-}
-
-export default function HomeScreen({ navigation }) {
+export default function HomeScreen() {
   const { t } = useTranslation();
+  const nav = useNavigation();
+  const [me, setMe] = useState(null);
   const [team, setTeam] = useState([]);
   const [alerts, setAlerts] = useState([]);
-  const [isOnline, setIsOnline] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
-  // Monitor connectivity
-  useEffect(() => {
-    const unsub = NetInfo.addEventListener(state => {
-      setIsOnline(state.isConnected);
-    });
-    return () => unsub();
-  }, []);
-
   const load = async () => {
-    try {
-      const [t_, a_] = await Promise.all([
-        getTeamStatus(),
-        getAlerts({ unread_only: true })
-      ]);
-      setTeam(t_.data);
-      setAlerts(a_.data);
-    } catch {}
+    const [m, tm, al] = await Promise.all([
+      getMe().catch(() => null), getTeamStatus().catch(() => null), getAlerts({ unread_only: true, limit: 5 }).catch(() => null),
+    ]);
+    if (m) setMe(m.data);
+    if (tm) setTeam(tm.data);
+    if (al) setAlerts(al.data);
   };
-
   useFocusEffect(useCallback(() => {
     load();
     const i = setInterval(load, 30000);
     return () => clearInterval(i);
   }, []));
 
-  const active = team.filter(e => getEmpStatus(e) === "active").length;
-  const late   = team.filter(e => getEmpStatus(e) === "not_checkin").length;
-  const gpsOff = team.filter(e => getEmpStatus(e) === "gps_off").length;
-
-  const onRefresh = async () => {
-    setRefreshing(true);
-    await load();
-    setRefreshing(false);
-  };
+  const count = (k) => team.filter(e => statusOf(e) === k).length;
+  const kpis = [
+    [count("active") + count("low_battery"), "On shift", C.green],
+    [count("not_checked_in"), "Not checked in", C.amber],
+    [count("gps_off"), "GPS off", C.red],
+    [team.reduce((s, e) => s + Number(e.visits_today || 0), 0), "Visits today", C.brand],
+  ];
+  const markers = team.filter(e => e.latitude != null && e.shift_active).map(e => ({
+    id: e.id, lat: Number(e.latitude), lng: Number(e.longitude), color: STATUS[statusOf(e)][2], text: initials(e.full_name), label: e.full_name.split(" ")[0],
+  }));
 
   return (
-    <ScrollView
-      style={styles.container}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#2490EF"/>}
-    >
-      {/* Online / offline banner */}
-      <View style={[styles.connBanner, isOnline ? styles.connOnline : styles.connOffline]}>
-        <Text style={styles.connIcon}>{isOnline ? "🌐" : "📵"}</Text>
-        <Text style={[styles.connText, { color: isOnline ? "#065F46" : "#92400E" }]}>
-          {isOnline ? "Online — syncing live" : "Offline — data will sync when connected"}
-        </Text>
-      </View>
+    <SafeAreaView style={{ flex: 1, backgroundColor: C.canvas }} edges={["top"]}>
+      <ScrollView refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} colors={[C.brand]} />}
+        contentContainerStyle={{ paddingBottom: 20 }}>
+        <View style={st.head}>
+          <Text style={st.sub}>{me?.tenant_name}</Text>
+          <Text style={st.name}>{t("Hello, {{name}}", { name: me?.full_name?.split(" ")[0] || "" })}</Text>
+        </View>
 
-      {/* Stats */}
-      <View style={styles.statsRow}>
-        <View style={[styles.statCard, { borderTopColor:"#22C55E" }]}>
-          <Text style={[styles.statVal, { color:"#22C55E" }]}>{active}</Text>
-          <Text style={styles.statLbl}>{t("active_employees")}</Text>
-        </View>
-        <View style={[styles.statCard, { borderTopColor:"#F59E0B" }]}>
-          <Text style={[styles.statVal, { color:"#F59E0B" }]}>{late}</Text>
-          <Text style={styles.statLbl}>{t("late_arrivals")}</Text>
-        </View>
-        <View style={[styles.statCard, { borderTopColor:"#EF4444" }]}>
-          <Text style={[styles.statVal, { color:"#EF4444" }]}>{gpsOff}</Text>
-          <Text style={styles.statLbl}>{t("gps_off_count")}</Text>
-        </View>
-      </View>
-
-      {/* Unread alerts */}
-      {alerts.length > 0 && (
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Unread alerts ({alerts.length})</Text>
-          {alerts.slice(0,5).map(a => (
-            <View key={a.id} style={styles.alertRow}>
-              <Text style={styles.alertType}>{a.alert_type?.replace("_"," ")}</Text>
-              <Text style={styles.alertEmp}>{a.employee_name}</Text>
-              <Text style={styles.alertMsg}>{a.message}</Text>
-            </View>
+        <View style={st.kpis}>
+          {kpis.map(([v, l, c]) => (
+            <TouchableOpacity key={l} style={st.kpi} onPress={() => nav.navigate("Team")}>
+              <Text style={[st.kpiVal, { color: c }]}>{v}</Text>
+              <Text style={st.kpiLbl}>{t(l)}</Text>
+            </TouchableOpacity>
           ))}
         </View>
-      )}
 
-      {/* Team list */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>{t("recent_activity")}</Text>
-        {team.slice(0,8).map(emp => {
-          const status = getEmpStatus(emp);
-          return (
-            <TouchableOpacity key={emp.id} style={styles.empRow}
-              onPress={() => navigation.navigate("Journey", {
-                empId: emp.id, empName: emp.full_name
-              })}>
-              <Text style={styles.empPin}>{PIN[status]}</Text>
-              <View style={styles.empInfo}>
-                <Text style={styles.empName}>{emp.full_name}</Text>
-                <Text style={styles.empMeta}>
-                  {emp.department || emp.branch || "—"}
-                </Text>
-              </View>
-              <View style={styles.empRight}>
-                <Text style={[styles.empStatus, { color: STATUS_COLOR[status] }]}>
-                  {status === "active"      ? "Active" :
-                   status === "gps_off"     ? "GPS off" :
-                   status === "not_checkin" ? "Not checked in" : "Off"}
-                </Text>
-                {emp.battery_level != null && (
-                  <Text style={[
-                    styles.empBat,
-                    emp.battery_level < 20 && { color:"#EF4444" }
-                  ]}>
-                    🔋 {emp.battery_level}%
-                  </Text>
-                )}
-              </View>
-            </TouchableOpacity>
-          );
-        })}
-        {team.length === 0 && (
-          <Text style={styles.empty}>No employees found</Text>
-        )}
-      </View>
+        <Card title={t("Live map")} right={<Text style={st.meta}>{t("{{n}} on shift", { n: markers.length })}</Text>}>
+          <LeafletMap markers={markers} onMarkerPress={id => nav.navigate("Employee", { id: Number(id) })} style={{ height: 260 }} />
+        </Card>
 
-      <Text style={styles.copy}>© Copyright NEXUS RAJAN 2026 DJIBOUTI</Text>
-    </ScrollView>
+        <Card title={t("Unread alerts")} right={<Text style={st.link} onPress={() => nav.navigate("Alerts")}>{t("View all")}</Text>}>
+          {alerts.map(a => {
+            const [label, tone] = ALERT_TYPES[a.alert_type] || [a.alert_type, "gray"];
+            return (
+              <View key={a.id} style={st.alert}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                  <Badge tone={tone}>{t(label)}</Badge>
+                  <Text style={st.meta}>{fmtTime(a.created_at)}</Text>
+                </View>
+                <Text style={st.body}>{alertMessage(a.message)}</Text>
+              </View>
+            );
+          })}
+          {!alerts.length && <Empty>{t("No unread alerts")}</Empty>}
+        </Card>
+      </ScrollView>
+    </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex:1, backgroundColor:"#F8FAFC" },
-  connBanner: { flexDirection:"row", alignItems:"center", gap:8,
-    marginHorizontal:12, marginTop:10, marginBottom:2,
-    borderRadius:10, paddingHorizontal:14, paddingVertical:8, borderWidth:0.5 },
-  connOnline: { backgroundColor:"#ECFDF5", borderColor:"#6EE7B7" },
-  connOffline: { backgroundColor:"#FEF3C7", borderColor:"#FDE68A" },
-  connIcon: { fontSize:14 },
-  connText: { fontSize:12, fontWeight:"600", flex:1 },
-  statsRow: { flexDirection:"row", gap:8, margin:12 },
-  statCard: { flex:1, backgroundColor:"#fff", borderRadius:12, padding:14,
-    borderTopWidth:3, shadowColor:"#000", shadowOpacity:0.06,
-    shadowRadius:8, elevation:2 },
-  statVal: { fontSize:28, fontWeight:"700" },
-  statLbl: { fontSize:11, color:"#6B7280", marginTop:2 },
-  section: { marginHorizontal:12, marginBottom:12, backgroundColor:"#fff",
-    borderRadius:12, overflow:"hidden", shadowColor:"#000",
-    shadowOpacity:0.04, shadowRadius:6, elevation:2 },
-  sectionTitle: { padding:14, fontSize:14, fontWeight:"700", color:"#111827",
-    borderBottomWidth:0.5, borderBottomColor:"#F3F4F6" },
-  alertRow: { padding:12, borderBottomWidth:0.5, borderBottomColor:"#F9FAFB" },
-  alertType: { fontSize:12, fontWeight:"700", color:"#EF4444", textTransform:"capitalize" },
-  alertEmp: { fontSize:12, color:"#374151", marginTop:2 },
-  alertMsg: { fontSize:11, color:"#6B7280", marginTop:2 },
-  empRow: { flexDirection:"row", alignItems:"center", padding:12, gap:10,
-    borderBottomWidth:0.5, borderBottomColor:"#F9FAFB" },
-  empPin: { fontSize:16 },
-  empInfo: { flex:1 },
-  empName: { fontSize:14, fontWeight:"600", color:"#111827" },
-  empMeta: { fontSize:12, color:"#6B7280", marginTop:1 },
-  empRight: { alignItems:"flex-end" },
-  empStatus: { fontSize:12, fontWeight:"600" },
-  empBat: { fontSize:11, color:"#9CA3AF", marginTop:2 },
-  empty: { padding:24, textAlign:"center", color:"#9CA3AF", fontSize:13 },
-  copy: { textAlign:"center", color:"#D1D5DB", fontSize:10, marginVertical:16 },
+const st = StyleSheet.create({
+  head: { backgroundColor: "#fff", paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: C.line },
+  sub: { fontSize: 12, color: C.muted },
+  name: { fontSize: 22, fontWeight: "800", color: C.ink },
+  kpis: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginHorizontal: 12, marginTop: 12 },
+  kpi: { width: "48.5%", backgroundColor: "#fff", borderWidth: 1, borderColor: C.line, borderRadius: 10, padding: 12 },
+  kpiVal: { fontSize: 26, fontWeight: "800" },
+  kpiLbl: { fontSize: 12, color: C.muted, marginTop: 2 },
+  meta: { fontSize: 11, color: C.muted },
+  link: { color: C.brand, fontSize: 12, fontWeight: "700" },
+  alert: { paddingHorizontal: 14, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: "#F0F2F4", gap: 4 },
+  body: { fontSize: 13, color: C.ink },
 });

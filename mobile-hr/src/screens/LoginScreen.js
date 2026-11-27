@@ -1,109 +1,105 @@
-// NEXUS RAJAN TRACKER HR — Login screen (shows client branding)
-// © Copyright NEXUS RAJAN 2026 DJIBOUTI
-import React, { useState, useEffect } from "react";
-import { View, Text, TextInput, TouchableOpacity, ActivityIndicator,
-         Image, StyleSheet, Alert } from "react-native";
+// HR app sign-in (password or fingerprint). Only HR, managers, supervisors and admins.
+import React, { useEffect, useState } from "react";
+import { View, Text, StyleSheet, Alert, ScrollView, TouchableOpacity } from "react-native";
+import * as LocalAuthentication from "expo-local-authentication";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useTranslation } from "react-i18next";
-import { login } from "../services/api";
+import { Button, Field, LangSwitch } from "../core/ui";
+import { C } from "../core/theme";
+import { getCompany, signIn, loadBiometric, saveBiometric, forgetServer } from "../core/session";
+import { enableAlertNotifications } from "../tasks/alertWatcher";
+import { roleLabel } from "../core/format";
+import i18n from "../core/i18n";
 
-const LANGS = ["en","fr","it"];
+const ALLOWED_ROLES = ["hr", "manager", "supervisor", "admin"];
 
 export default function LoginScreen({ navigation }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
+  const [company, setCompany] = useState(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
-  const [branding, setBranding] = useState(null);
-  const [slug, setSlug] = useState("");
+  const [bio, setBio] = useState(false);
 
   useEffect(() => {
-    AsyncStorage.multiGet(["nt_branding","nt_slug"]).then(([[,b],[,s]]) => {
-      if (b) setBranding(JSON.parse(b));
-      if (s) setSlug(s);
-    });
+    getCompany().then(setCompany);
+    (async () => {
+      const saved = await loadBiometric().catch(() => null);
+      setBio(!!(saved && (await LocalAuthentication.hasHardwareAsync()) && (await LocalAuthentication.isEnrolledAsync())));
+      if (saved?.email) setEmail(saved.email);
+    })();
   }, []);
 
-  const handleLogin = async () => {
-    if (!email || !password) { Alert.alert("Please fill in all fields"); return; }
+  const login = async (mail, pass, offerBio) => {
     setLoading(true);
     try {
-      const data = await login(email, password);
-      await AsyncStorage.multiSet([
-        ["nt_token", data.access_token],
-        ["nt_role", data.role],
-        ["nt_name", data.full_name],
-        ["nt_lang", data.language || "en"]
-      ]);
-      i18n.changeLanguage(data.language || "en");
-      navigation.reset({ index:0, routes:[{name:"Main"}] });
-    } catch {
-      Alert.alert("Login failed", "Invalid credentials. Please try again.");
+      const data = await signIn(mail, pass, ALLOWED_ROLES);
+      if (data.language && !(await AsyncStorage.getItem("nt_lang_picked"))) i18n.changeLanguage(data.language);
+      enableAlertNotifications().catch(() => {});
+      const go = () => navigation.reset({ index: 0, routes: [{ name: "Main" }] });
+      if (offerBio && (await LocalAuthentication.hasHardwareAsync()) && (await LocalAuthentication.isEnrolledAsync())) {
+        Alert.alert(t("Fingerprint sign-in"), t("Use your fingerprint to sign in next time?"), [
+          { text: t("Not now"), style: "cancel", onPress: go },
+          { text: t("Enable"), onPress: async () => { await saveBiometric(mail, pass); go(); } },
+        ]);
+      } else go();
+    } catch (e) {
+      if (e.message === "wrong_app") Alert.alert(t("Wrong app"), t("Field employees use the Employee app ({{role}}).", { role: roleLabel(e.role) }));
+      else if (e.response?.status === 401) Alert.alert(t("Sign-in failed"), t("Invalid email or password"));
+      else if (e.response?.status === 403) Alert.alert(t("Sign-in failed"), t("This company account is suspended."));
+      else Alert.alert(t("Sign-in failed"), t("The server cannot be reached. Check the address and your network."));
     } finally { setLoading(false); }
   };
 
+  const withFingerprint = async () => {
+    const r = await LocalAuthentication.authenticateAsync({ promptMessage: t("Sign in with your fingerprint"), cancelLabel: t("Cancel") });
+    if (!r.success) return;
+    const saved = await loadBiometric();
+    if (saved) login(saved.email, saved.password, false);
+  };
+
+  const changeCompany = () => Alert.alert(t("Change company"), t("Disconnect this phone from {{name}}?", { name: company?.name || "" }), [
+    { text: t("Cancel"), style: "cancel" },
+    { text: t("Change"), style: "destructive", onPress: async () => { await forgetServer(); navigation.reset({ index: 0, routes: [{ name: "Setup" }] }); } },
+  ]);
+
   return (
-    <View style={styles.container}>
-      {/* Language row */}
-      <View style={styles.langRow}>
-        {LANGS.map(l => (
-          <TouchableOpacity key={l} onPress={() => { i18n.changeLanguage(l); AsyncStorage.setItem("nt_lang",l); }}
-            style={[styles.langBtn, i18n.language===l && styles.langActive]}>
-            <Text style={[styles.langText, i18n.language===l && styles.langActiveText]}>{l.toUpperCase()}</Text>
-          </TouchableOpacity>
-        ))}
+    <ScrollView contentContainerStyle={st.wrap} keyboardShouldPersistTaps="handled">
+      <View style={st.hero}>
+        <View style={st.lang}><LangSwitch dark onChange={() => AsyncStorage.setItem("nt_lang_picked", "1")} /></View>
+        <View style={st.logo}><Text style={st.logoText}>{(company?.name || "ST").split(/\s+/).map(w => w[0]).join("").slice(0, 2).toUpperCase()}</Text></View>
+        <Text style={st.company}>{company?.name || "Super Tracker"}</Text>
+        <Text style={st.appName}>{t("HR app")}</Text>
       </View>
-
-      {/* Client branding */}
-      <View style={styles.brandBox}>
-        {branding?.logo_url ? (
-          <Image source={{ uri:`https://${slug}.tr.nexusrajan.dj${branding.logo_url}` }}
-            style={styles.logo} resizeMode="contain"/>
-        ) : (
-          <View style={styles.logoFallback}>
-            <Text style={styles.logoInitials}>{branding?.name?.slice(0,2).toUpperCase() || "NR"}</Text>
-          </View>
+      <View style={st.form}>
+        <Text style={st.h1}>{t("Sign in")}</Text>
+        <Text style={st.sub}>{t("Use your account credentials")}</Text>
+        <Field label={t("Email")} value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" autoComplete="email" placeholder="nom@entreprise.com" />
+        <Field label={t("Password")} value={password} onChangeText={setPassword} secureTextEntry autoComplete="password" placeholder="••••••••" />
+        <Button title={t("Sign in")} onPress={() => (email && password ? login(email, password, true) : Alert.alert(t("Enter your email and password")))} loading={loading} />
+        {bio && (
+          <>
+            <Text style={st.or}>— {t("or use biometric")} —</Text>
+            <Button kind="outline" icon="👆" title={t("Fingerprint")} onPress={withFingerprint} disabled={loading} />
+          </>
         )}
-        <Text style={styles.clientName}>{branding?.name || "NEXUS RAJAN"}</Text>
-        <Text style={styles.appLabel}>TRACKER PRO · HR</Text>
+        <TouchableOpacity onPress={changeCompany} style={{ marginTop: 22 }}><Text style={st.link}>{t("Change company")}</Text></TouchableOpacity>
       </View>
-
-      {/* Form */}
-      <View style={styles.form}>
-        <TextInput value={email} onChangeText={setEmail} placeholder={t("email")}
-          placeholderTextColor="#9CA3AF" keyboardType="email-address" autoCapitalize="none"
-          style={styles.input}/>
-        <TextInput value={password} onChangeText={setPassword} placeholder={t("password")}
-          placeholderTextColor="#9CA3AF" secureTextEntry style={styles.input}/>
-        <TouchableOpacity style={[styles.loginBtn, loading && styles.btnDisabled]}
-          onPress={handleLogin} disabled={loading}>
-          {loading ? <ActivityIndicator color="#fff"/>
-            : <Text style={styles.loginBtnText}>{t("login")}</Text>}
-        </TouchableOpacity>
-      </View>
-
-      <Text style={styles.copyright}>{t("copyright")}</Text>
-    </View>
+    </ScrollView>
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex:1, backgroundColor:"#0D1F3C", alignItems:"center", justifyContent:"center", padding:24 },
-  langRow: { flexDirection:"row", gap:8, marginBottom:32 },
-  langBtn: { paddingHorizontal:14, paddingVertical:6, borderRadius:20, borderWidth:1, borderColor:"rgba(255,255,255,0.2)" },
-  langActive: { backgroundColor:"#C9963D", borderColor:"#C9963D" },
-  langText: { color:"rgba(255,255,255,0.6)", fontSize:12, fontWeight:"600" },
-  langActiveText: { color:"#fff" },
-  brandBox: { alignItems:"center", marginBottom:36 },
-  logo: { width:80, height:80, borderRadius:16, marginBottom:12 },
-  logoFallback: { width:80, height:80, borderRadius:16, backgroundColor:"#C9963D", alignItems:"center", justifyContent:"center", marginBottom:12 },
-  logoInitials: { color:"#fff", fontSize:26, fontWeight:"800" },
-  clientName: { color:"#C9963D", fontSize:20, fontWeight:"700", letterSpacing:1 },
-  appLabel: { color:"rgba(255,255,255,0.4)", fontSize:11, marginTop:4 },
-  form: { width:"100%", gap:12, marginBottom:24 },
-  input: { height:50, backgroundColor:"rgba(255,255,255,0.08)", borderRadius:14, paddingHorizontal:16, color:"#fff", fontSize:15, borderWidth:1, borderColor:"rgba(255,255,255,0.15)" },
-  loginBtn: { height:52, backgroundColor:"#2490EF", borderRadius:14, alignItems:"center", justifyContent:"center", marginTop:4 },
-  btnDisabled: { opacity:0.6 },
-  loginBtnText: { color:"#fff", fontWeight:"700", fontSize:16 },
-  copyright: { color:"rgba(255,255,255,0.2)", fontSize:11, textAlign:"center" },
+const st = StyleSheet.create({
+  wrap: { flexGrow: 1, backgroundColor: "#fff" },
+  hero: { backgroundColor: C.ink, alignItems: "center", paddingTop: 70, paddingBottom: 28 },
+  lang: { position: "absolute", top: 44, right: 16 },
+  logo: { width: 64, height: 64, borderRadius: 12, backgroundColor: C.brand, alignItems: "center", justifyContent: "center", marginBottom: 10 },
+  logoText: { color: "#fff", fontSize: 24, fontWeight: "800" },
+  company: { color: "#fff", fontSize: 20, fontWeight: "800" },
+  appName: { color: "rgba(255,255,255,0.75)", fontSize: 12, marginTop: 2 },
+  form: { padding: 22 },
+  h1: { fontSize: 20, fontWeight: "800", color: C.ink },
+  sub: { fontSize: 13, color: C.muted, marginBottom: 18 },
+  or: { textAlign: "center", color: C.muted, fontSize: 12, marginVertical: 14 },
+  link: { textAlign: "center", color: C.brand, fontWeight: "600" },
 });

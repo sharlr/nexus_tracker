@@ -27,3 +27,9 @@ frontend/dist/
 # Docker / uploads
 uploads/
 *.log
+
+# mobile builds
+dist/
+mobile-*/node_modules/
+mobile-*/android/
+mobile-*/dist-check/

@@ -37,26 +37,50 @@ async def is_in_duty_window(employee_id: int, db: AsyncSession) -> bool:
     end_with_grace = end + timedelta(minutes=grace)
     return start <= now <= end_with_grace
 
-async def record_ping(employee_id: int, lat: float, lng: float, payload: dict, db: AsyncSession):
+async def record_ping(employee_id: int, lat: float, lng: float, payload: dict, db: AsyncSession) -> bool:
+    """Store a ping and raise ping-time alerts. Returns False when GPS tracking is turned off for the user."""
+    from .alert_engine import ping_alerts, insert_alerts
+    u = (await db.execute(text("SELECT full_name, feat_gps, feat_geofence FROM users WHERE id=:id"),
+                          {"id": employee_id})).mappings().first()
+    if not u or u["feat_gps"] is False:
+        return False
+    prev = (await db.execute(text("""
+        SELECT gps_enabled, battery_level, inside_client_id FROM location_pings
+        WHERE employee_id=:eid ORDER BY recorded_at DESC LIMIT 1
+    """), {"eid": employee_id})).mappings().first()
+    inside = (await db.execute(text("""
+        SELECT id, name FROM clients
+        WHERE is_active AND latitude IS NOT NULL AND longitude IS NOT NULL
+          AND 12742000 * asin(sqrt(power(sin(radians(latitude::float8 - CAST(:lat AS float8)) / 2), 2)
+              + cos(radians(CAST(:lat AS float8))) * cos(radians(latitude::float8))
+              * power(sin(radians(longitude::float8 - CAST(:lng AS float8)) / 2), 2))) <= geofence_radius
+        LIMIT 1
+    """), {"lat": lat, "lng": lng})).mappings().first()
+    gps = payload.get("gps_enabled", True)
     await db.execute(text("""
         INSERT INTO location_pings
             (employee_id, latitude, longitude, accuracy, altitude, speed,
-             battery_level, gps_enabled, network_type, phone_model, recorded_at)
+             battery_level, gps_enabled, network_type, phone_model, inside_client_id, recorded_at)
         VALUES
             (:eid, :lat, :lng, :acc, :alt, :spd,
-             :bat, :gps, :net, :phone, NOW())
+             :bat, :gps, :net, :phone, :inside, COALESCE(CAST(:rec AS timestamptz), NOW()))
     """), {
         "eid": employee_id, "lat": lat, "lng": lng,
         "acc": payload.get("accuracy"), "alt": payload.get("altitude"),
         "spd": payload.get("speed"), "bat": payload.get("battery_level"),
-        "gps": payload.get("gps_enabled", True), "net": payload.get("network_type"),
-        "phone": payload.get("phone_model")
+        "gps": gps, "net": payload.get("network_type"),
+        "phone": payload.get("phone_model"), "inside": inside["id"] if inside else None,
+        "rec": payload.get("recorded_at")
     })
+    await insert_alerts(db, employee_id, ping_alerts(
+        u["full_name"], dict(prev) if prev else None, gps, payload.get("battery_level"),
+        dict(inside) if inside else None, u["feat_geofence"] is not False))
     await db.commit()
+    return True
 
 async def get_employee_route(employee_id: int, for_date: date, db: AsyncSession) -> dict:
     pings = await db.execute(text("""
-        SELECT latitude, longitude, battery_level, recorded_at
+        SELECT latitude, longitude, battery_level, gps_enabled, network_type, speed, recorded_at
         FROM location_pings
         WHERE employee_id = :eid AND DATE(recorded_at) = :dt
         ORDER BY recorded_at

@@ -1,4 +1,8 @@
 {
+  "operations": "Operations",
+  "management": "Management",
+  "client_visits": "Client Visits",
+  "user_access": "User Access",
   "copyright": "© Copyright NEXUS RAJAN 2026 DJIBOUTI",
   "sign_in": "Sign in",
   "email": "Email",

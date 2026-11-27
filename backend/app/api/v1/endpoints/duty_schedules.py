@@ -110,10 +110,13 @@ async def delete_schedule_day(employee_id: int, schedule_date: date,
 @router.get("/mobile/{employee_id}/today")
 async def get_today_duty(employee_id: int, db: AsyncSession = Depends(get_tenant_session),
                          user = Depends(get_current_user)):
+    if user.get("role") == "field_employee" and int(user["sub"]) != employee_id:
+        raise HTTPException(403, "Insufficient permissions")
+    from ....services.alert_engine import local_now
     from datetime import date as dt
     row = await db.execute(text("""
         SELECT duty_type, start_time, end_time, break_minutes, grace_after_min
         FROM duty_schedules WHERE employee_id=:eid AND schedule_date=:today
-    """), {"eid": employee_id, "today": dt.today()})
+    """), {"eid": employee_id, "today": local_now().date()})
     r = row.mappings().first()
     return dict(r) if r else None

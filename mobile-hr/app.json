@@ -1,50 +1,31 @@
 {
   "expo": {
-    "name": "NEXUS RAJAN HR",
+    "name": "Tracker RH",
     "slug": "nexus-tracker-hr",
-    "version": "2.0.0",
+    "version": "2.1.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
+    "icon": "./assets/icon.png",
+    "splash": {
+      "image": "./assets/splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#1F272E"
+    },
     "android": {
       "package": "com.nexusrajan.trackerHr",
-      "permissions": [
-        "CAMERA",
-        "READ_EXTERNAL_STORAGE",
-        "NOTIFICATIONS",
-        "ACCESS_FINE_LOCATION",
-        "FOREGROUND_SERVICE",
-        "RECEIVE_BOOT_COMPLETED",
-        "FOREGROUND_SERVICE_LOCATION",
-        "ACCESS_BACKGROUND_LOCATION"
-      ],
-      "targetSdkVersion": 34,
+      "versionCode": 21,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#0D1F3C"
-      }
+        "backgroundColor": "#1F272E"
+      },
+      "permissions": ["RECEIVE_BOOT_COMPLETED", "POST_NOTIFICATIONS", "USE_BIOMETRIC", "USE_FINGERPRINT"]
     },
     "plugins": [
-      [
-        "expo-location",
-        {
-          "locationAlwaysAndWhenInUsePermission": "NEXUS RAJAN TRACKER needs location access during your duty hours to record your position.",
-          "locationAlwaysPermission": "NEXUS RAJAN TRACKER needs background location to track during duty hours.",
-          "isAndroidBackgroundLocationEnabled": true,
-          "isAndroidForegroundServiceEnabled": true
-        }
-      ],
-      [
-        "expo-task-manager"
-      ],
-      [
-        "expo-notifications"
-      ],
-      [
-        "expo-secure-store"
-      ],
-      [
-        "expo-local-authentication"
-      ]
+      ["expo-build-properties", { "android": { "usesCleartextTraffic": true } }],
+      ["expo-notifications", { "color": "#2490EF" }],
+      "expo-task-manager",
+      "expo-secure-store",
+      ["expo-local-authentication", { "faceIDPermission": "Sign in with Face ID." }]
     ]
   }
 }

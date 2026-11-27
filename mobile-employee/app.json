@@ -1,56 +1,48 @@
 {
   "expo": {
-    "name": "NEXUS RAJAN Employee",
+    "name": "Tracker Employé",
     "slug": "nexus-tracker-employee",
-    "version": "2.0.0",
+    "version": "2.1.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
+    "icon": "./assets/icon.png",
+    "splash": {
+      "image": "./assets/splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#2490EF"
+    },
     "android": {
       "package": "com.nexusrajan.trackerEmployee",
-      "permissions": [
-        "CAMERA",
-        "READ_EXTERNAL_STORAGE",
-        "NOTIFICATIONS",
-        "ACCESS_FINE_LOCATION",
-        "FOREGROUND_SERVICE",
-        "RECEIVE_BOOT_COMPLETED",
-        "FOREGROUND_SERVICE_LOCATION",
-        "ACCESS_BACKGROUND_LOCATION"
-      ],
-      "targetSdkVersion": 34,
+      "versionCode": 21,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#0D1F3C"
-      }
+        "backgroundColor": "#2490EF"
+      },
+      "permissions": [
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_BACKGROUND_LOCATION",
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_LOCATION",
+        "RECEIVE_BOOT_COMPLETED",
+        "CAMERA",
+        "USE_BIOMETRIC",
+        "USE_FINGERPRINT"
+      ]
     },
     "plugins": [
-      [
-        "expo-location",
-        {
-          "locationAlwaysAndWhenInUsePermission": "NEXUS RAJAN TRACKER needs location access during your duty hours to record your position.",
-          "locationAlwaysPermission": "NEXUS RAJAN TRACKER needs background location to track during duty hours.",
-          "isAndroidBackgroundLocationEnabled": true,
-          "isAndroidForegroundServiceEnabled": true
-        }
-      ],
-      [
-        "expo-task-manager"
-      ],
-      [
-        "expo-notifications"
-      ],
-      [
-        "expo-secure-store"
-      ],
-      [
-        "expo-local-authentication"
-      ],
-      [
-        "expo-camera"
-      ],
-      [
-        "expo-image-picker"
-      ]
+      ["expo-build-properties", { "android": { "usesCleartextTraffic": true } }],
+      ["expo-location", {
+        "locationAlwaysAndWhenInUsePermission": "Tracker records your position during your duty hours.",
+        "locationAlwaysPermission": "Tracker records your position in the background during your duty hours.",
+        "locationWhenInUsePermission": "Tracker uses your position for check-in and client visits.",
+        "isAndroidBackgroundLocationEnabled": true,
+        "isAndroidForegroundServiceEnabled": true
+      }],
+      "expo-task-manager",
+      "expo-secure-store",
+      ["expo-local-authentication", { "faceIDPermission": "Sign in with Face ID." }],
+      ["expo-image-picker", { "cameraPermission": "Take photos of your client visits." }]
     ]
   }
 }

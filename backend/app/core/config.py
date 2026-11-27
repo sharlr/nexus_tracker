@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     SUPERADMIN_EMAIL: str = "admin@nexusrajan.dj"
     SUPERADMIN_PASSWORD: str = "changeme"
     COPYRIGHT: str = "© Copyright NEXUS RAJAN 2026 DJIBOUTI"
+    LOCAL_TZ: str = "Africa/Djibouti"  # duty schedule times are local wall-clock times
 
     class Config:
         env_file = ".env"

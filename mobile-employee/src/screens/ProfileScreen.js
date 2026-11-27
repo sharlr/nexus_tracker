@@ -1,77 +1,102 @@
-// NEXUS RAJAN TRACKER EMPLOYEE — Profile
-// © Copyright NEXUS RAJAN 2026 DJIBOUTI
-import React, { useState, useEffect } from "react";
-import { View, Text, TouchableOpacity, StyleSheet, Alert } from "react-native";
+// Profile (guide: reports to, department, branch, shift, device, server) + language, fingerprint, sign out
+import React, { useCallback, useState } from "react";
+import { View, Text, ScrollView, StyleSheet, Alert, Switch, Linking } from "react-native";
+import { useFocusEffect, useNavigation } from "@react-navigation/native";
+import * as LocalAuthentication from "expo-local-authentication";
+import * as Location from "expo-location";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useNavigation } from "@react-navigation/native";
 import { useTranslation } from "react-i18next";
-import { stopGPSTracking } from "../tasks/gpsTask";
+import { Card, Row, Button, Avatar, LangSwitch } from "../core/ui";
+import { C } from "../core/theme";
+import { refreshProfile, cachedProfile } from "../core/profile";
+import { getConnection, signOut, loadBiometric, disableBiometric } from "../core/session";
+import { phoneModel } from "../core/device";
+import { stopTracking } from "../tasks/gpsTask";
+import { empCode, roleLabel } from "../core/format";
 
 export default function ProfileScreen() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const nav = useNavigation();
-  const [name, setName] = useState(""); const [role, setRole] = useState("");
-  useEffect(() => {
-    AsyncStorage.multiGet(["nt_name","nt_role"]).then(([[,n],[,r]]) => { setName(n||""); setRole(r||""); });
-  }, []);
+  const [me, setMe] = useState(cachedProfile());
+  const [site, setSite] = useState("");
+  const [bio, setBio] = useState({ available: false, on: false });
+  const [perm, setPerm] = useState("");
 
-  const changeLang = async (l) => { await i18n.changeLanguage(l); await AsyncStorage.setItem("nt_lang",l); };
+  useFocusEffect(useCallback(() => {
+    refreshProfile().then(p => setMe(p.me)).catch(() => {});
+    getConnection().then(c => setSite(c.site));
+    (async () => {
+      const available = (await LocalAuthentication.hasHardwareAsync()) && (await LocalAuthentication.isEnrolledAsync());
+      setBio({ available, on: !!(await loadBiometric().catch(() => null)) });
+      setPerm((await Location.getBackgroundPermissionsAsync()).status);
+    })();
+  }, []));
 
-  const signOut = () => Alert.alert("Sign out","Stop tracking and sign out?", [
-    { text:"Cancel",style:"cancel" },
-    { text:"Sign out",style:"destructive", onPress: async () => {
-      await stopGPSTracking();
-      await AsyncStorage.multiRemove(["nt_token","nt_role","nt_name","nt_duty_today"]);
-      nav.reset({ index:0, routes:[{name:"Login"}] });
-    }}
+  const toggleBio = (on) => {
+    if (on) return Alert.alert(t("Fingerprint sign-in"), t("Sign out, then sign in with your password once to enable it."));
+    disableBiometric().then(() => setBio({ ...bio, on: false }));
+  };
+
+  const logout = () => Alert.alert(t("Sign out"), t("Sign out? GPS tracking stops on this phone until you sign in again."), [
+    { text: t("Cancel"), style: "cancel" },
+    { text: t("Sign out"), style: "destructive", onPress: async () => {
+      await stopTracking();
+      await signOut();
+      nav.reset({ index: 0, routes: [{ name: "Login" }] });
+    } },
   ]);
 
+  const shift = me?.duty_type === "off" ? t("Day off") : me?.start_time ? `${me.start_time.slice(0, 5)} – ${me.end_time.slice(0, 5)}` : t("Not scheduled");
+
   return (
-    <View style={styles.container}>
-      <View style={styles.avatarBox}>
-        <View style={styles.avatar}>
-          <Text style={styles.initials}>{name?.slice(0,2).toUpperCase()||"EMP"}</Text>
+    <ScrollView contentContainerStyle={{ paddingBottom: 30 }}>
+      <View style={st.top}>
+        {me && <Avatar id={me.id} name={me.full_name} size={72} />}
+        <Text style={st.name}>{me?.full_name}</Text>
+        <Text style={st.sub}>{roleLabel(me?.role)}{me ? ` · ${empCode(me.id)}` : ""}</Text>
+      </View>
+
+      <Card>
+        <Row label={`👤 ${t("Reports to")}`} value={me?.supervisor_name ? `${me.supervisor_name} (${roleLabel(me.supervisor_role)})` : "—"} />
+        <Row label={`🏢 ${t("Department")}`} value={me?.department} />
+        <Row label={`🏪 ${t("Branch")}`} value={me?.branch} />
+        <Row label={`🗺️ ${t("Territory")}`} value={me?.territory} />
+        <Row label={`⏰ ${t("Shift (today)")}`} value={shift} />
+        <Row label={`📱 ${t("Device")}`} value={phoneModel()} />
+        <Row label={`🌐 ${t("Server")}`} value={(site || "").replace(/^https?:\/\//, "")} last />
+      </Card>
+
+      <Card title={t("Settings")}>
+        <View style={st.setting}>
+          <Text style={st.label}>{t("Language")}</Text>
+          <LangSwitch onChange={() => AsyncStorage.setItem("nt_lang_picked", "1")} />
         </View>
-        <Text style={styles.name}>{name}</Text>
-        <Text style={styles.role}>{role}</Text>
-      </View>
-      <View style={styles.card}>
-        <Text style={styles.cardTitle}>{t("language")}</Text>
-        {[["en","English"],["fr","Français"],["it","Italiano"]].map(([l,label]) => (
-          <TouchableOpacity key={l} onPress={() => changeLang(l)}
-            style={[styles.langBtn, i18n.language===l && styles.langActive]}>
-            <Text style={[styles.langText, i18n.language===l && styles.langActiveText]}>{label}</Text>
-          </TouchableOpacity>
-        ))}
-      </View>
-      <TouchableOpacity style={styles.signOutBtn} onPress={signOut}>
-        <Text style={styles.signOutText}>{t("sign_out")}</Text>
-      </TouchableOpacity>
-      <Text style={styles.copy}>© Copyright NEXUS RAJAN 2026 DJIBOUTI</Text>
-    </View>
+        {bio.available && (
+          <View style={st.setting}>
+            <Text style={st.label}>{t("Fingerprint sign-in")}</Text>
+            <Switch value={bio.on} onValueChange={toggleBio} trackColor={{ true: C.green }} />
+          </View>
+        )}
+        <View style={[st.setting, { borderBottomWidth: 0 }]}>
+          <View style={{ flex: 1 }}>
+            <Text style={st.label}>{t("Background location")}</Text>
+            <Text style={st.sub}>{perm === "granted" ? t("Allowed all the time ✓") : t("Not allowed all the time — your route is not recorded")}</Text>
+          </View>
+          {perm !== "granted" && <Button kind="outline" title={t("Settings")} style={{ height: 36 }} onPress={() => Linking.openSettings()} />}
+        </View>
+      </Card>
+
+      <Button kind="danger" icon="🚪" title={t("Sign out")} onPress={logout} style={{ marginHorizontal: 12, marginTop: 16 }} />
+      <Text style={st.copy}>© NEXUS RAJAN 2026 · v2.1</Text>
+    </ScrollView>
   );
 }
 
-const styles = StyleSheet.create({
-  container:{flex:1,backgroundColor:"#F8FAFC",padding:16},
-  avatarBox:{alignItems:"center",paddingVertical:24,backgroundColor:"#fff",borderRadius:16,marginBottom:12,
-    shadowColor:"#000",shadowOpacity:0.04,shadowRadius:6,elevation:2},
-  avatar:{width:72,height:72,borderRadius:36,backgroundColor:"#0D1F3C",
-    alignItems:"center",justifyContent:"center",marginBottom:12},
-  initials:{color:"#C9963D",fontSize:22,fontWeight:"800"},
-  name:{fontSize:18,fontWeight:"700",color:"#111827"},
-  role:{fontSize:13,color:"#6B7280",marginTop:4,textTransform:"capitalize"},
-  card:{backgroundColor:"#fff",borderRadius:16,padding:16,marginBottom:12,
-    shadowColor:"#000",shadowOpacity:0.04,shadowRadius:6,elevation:2},
-  cardTitle:{fontSize:13,fontWeight:"700",color:"#374151",marginBottom:10,
-    textTransform:"uppercase",letterSpacing:0.5},
-  langBtn:{paddingVertical:12,paddingHorizontal:16,borderRadius:10,
-    borderWidth:1,borderColor:"#E5E7EB",marginBottom:6},
-  langActive:{backgroundColor:"#EFF6FF",borderColor:"#2490EF"},
-  langText:{fontSize:14,color:"#6B7280",fontWeight:"500"},
-  langActiveText:{color:"#2490EF",fontWeight:"700"},
-  signOutBtn:{height:50,backgroundColor:"#FEF2F2",borderRadius:14,borderWidth:1,
-    borderColor:"#FCA5A5",alignItems:"center",justifyContent:"center"},
-  signOutText:{color:"#EF4444",fontWeight:"700",fontSize:16},
-  copy:{textAlign:"center",color:"#D1D5DB",fontSize:10,textAlign:"center",marginTop:24},
+const st = StyleSheet.create({
+  top: { alignItems: "center", paddingVertical: 20, backgroundColor: "#fff", borderBottomWidth: 1, borderBottomColor: C.line, gap: 4 },
+  name: { fontSize: 20, fontWeight: "800", color: C.ink, marginTop: 8 },
+  sub: { fontSize: 12, color: C.muted },
+  setting: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, paddingHorizontal: 14, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: "#F0F2F4" },
+  label: { fontSize: 14, color: C.ink, fontWeight: "600" },
+  copy: { textAlign: "center", color: "#B0B8BF", fontSize: 11, marginTop: 20 },
 });

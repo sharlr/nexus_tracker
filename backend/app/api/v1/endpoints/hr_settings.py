@@ -1,6 +1,7 @@
 # NEXUS RAJAN TRACKER PRO — HR notification settings
 # © Copyright NEXUS RAJAN 2026 DJIBOUTI
 from fastapi import APIRouter, Depends, HTTPException
+from ....core.auth import require_roles, STAFF
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import text
 from pydantic import BaseModel
@@ -54,7 +55,7 @@ async def save_settings(req: HRNotifSettings, db: AsyncSession = Depends(get_ten
     return {"message":"Settings saved"}
 
 @router.get("/monitored-employees")
-async def get_monitored(db: AsyncSession = Depends(get_tenant_session), user = Depends(get_current_user)):
+async def get_monitored(db: AsyncSession = Depends(get_tenant_session), user = Depends(require_roles(*STAFF))):
     uid = int(user["sub"])
     rows = await db.execute(text("""
         SELECT u.id, u.full_name, u.department, u.branch
@@ -65,7 +66,7 @@ async def get_monitored(db: AsyncSession = Depends(get_tenant_session), user = D
 
 @router.post("/monitored-employees")
 async def set_monitored(employee_ids: List[int], db: AsyncSession = Depends(get_tenant_session),
-                        user = Depends(get_current_user)):
+                        user = Depends(require_roles(*STAFF))):
     uid = int(user["sub"])
     await db.execute(text("DELETE FROM hr_monitored_employees WHERE hr_user_id=:uid"), {"uid":uid})
     for eid in employee_ids:
@@ -79,7 +80,7 @@ async def set_monitored(employee_ids: List[int], db: AsyncSession = Depends(get_
 @router.get("/journey/{employee_id}")
 async def employee_journey(employee_id: int, date_from: str, date_to: str,
                            db: AsyncSession = Depends(get_tenant_session),
-                           user = Depends(get_current_user)):
+                           user = Depends(require_roles(*STAFF))):
     from datetime import date as d
     df = d.fromisoformat(date_from)
     dt = d.fromisoformat(date_to)

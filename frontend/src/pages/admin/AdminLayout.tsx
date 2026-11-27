@@ -1,88 +1,100 @@
-// NEXUS RAJAN TRACKER PRO — Main admin layout with sidebar
+// NEXUS RAJAN TRACKER PRO — Admin console layout (Super Tracker guide: ERPNext palette, sectioned sidebar)
 // © Copyright NEXUS RAJAN 2026 DJIBOUTI
+import { useEffect, useState } from "react";
 import { Outlet, NavLink, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useAuthStore } from "../../store/authStore";
+import { getUnreadAlertCount, listTasks } from "../../services/api";
+import { roleLabel } from "../../lib/format";
+import LanguageSwitch from "../../components/LanguageSwitch";
 
-const NAV = [
-  { to: "/", label: "dashboard", icon: "🏠", roles: ["admin","manager","supervisor","hr"] },
-  { to: "/map", label: "live_map", icon: "📍", roles: ["admin","manager","supervisor","hr"] },
-  { to: "/replay", label: "route_replay", icon: "🔄", roles: ["admin","manager","supervisor"] },
-  { to: "/employees", label: "employees", icon: "👥", roles: ["admin","manager","supervisor"] },
-  { to: "/clients", label: "clients", icon: "🏢", roles: ["admin","manager","supervisor"] },
-  { to: "/tasks", label: "tasks", icon: "☑️", roles: ["admin","manager","supervisor","hr"] },
-  { to: "/alerts", label: "alerts", icon: "🔔", roles: ["admin","manager","supervisor","hr"] },
-  { to: "/reports/checkin", label: "reports", icon: "📊", roles: ["admin","manager","hr","supervisor"] },
+type Item = { to: string; label: string; roles: string[]; badge?: "tasks" | "alerts"; end?: boolean };
+const ALL = ["admin", "manager", "supervisor", "hr"];
+const SECTIONS: { title: string; items: Item[] }[] = [
+  { title: "operations", items: [
+    { to: "/map", label: "live_map", roles: ALL },
+    { to: "/", label: "dashboard", roles: ALL, end: true },
+    { to: "/replay", label: "route_replay", roles: ["admin", "manager", "supervisor", "hr"] },
+    { to: "/tasks", label: "tasks", roles: ALL, badge: "tasks" },
+    { to: "/visits", label: "client_visits", roles: ALL },
+  ] },
+  { title: "management", items: [
+    { to: "/employees", label: "employees", roles: ["admin", "manager", "supervisor", "hr"] },
+    { to: "/alerts", label: "alerts", roles: ALL, badge: "alerts" },
+    { to: "/reports", label: "reports", roles: ALL },
+    { to: "/clients", label: "clients", roles: ["admin", "manager", "supervisor"] },
+    { to: "/access", label: "user_access", roles: ["admin", "manager"] },
+  ] },
 ];
 
 export default function AdminLayout() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const { fullName, tenantName, tenantLogo, role, logout } = useAuthStore();
   const nav = useNavigate();
+  const [badges, setBadges] = useState({ tasks: 0, alerts: 0 });
 
-  const visibleNav = NAV.filter(n => n.roles.includes(role || ""));
+  useEffect(() => {
+    const refresh = () => {
+      getUnreadAlertCount().then(r => setBadges(b => ({ ...b, alerts: r.data.count }))).catch(() => {});
+      listTasks().then(r => setBadges(b => ({ ...b, tasks: r.data.filter((x: any) => x.status === "open" || x.status === "in_progress").length }))).catch(() => {});
+    };
+    refresh();
+    const i = setInterval(refresh, 30000);
+    window.addEventListener("nt:refresh-badges", refresh);
+    return () => { clearInterval(i); window.removeEventListener("nt:refresh-badges", refresh); };
+  }, []);
 
   return (
-    <div className="flex h-screen bg-gray-50 overflow-hidden">
-      {/* Sidebar */}
-      <aside className="w-56 flex-shrink-0 flex flex-col border-r border-gray-200 bg-white">
-        {/* Logo area */}
-        <div className="p-4 border-b border-gray-100" style={{ background: "#0D1F3C" }}>
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-lg bg-white/10 flex items-center justify-center flex-shrink-0 overflow-hidden">
-              {tenantLogo
-                ? <img src={tenantLogo} className="w-full h-full object-contain" alt="logo"/>
-                : <span className="text-white text-xs font-bold">{tenantName?.slice(0,2) || "NR"}</span>}
-            </div>
-            <div className="min-w-0">
-              <div className="text-white text-xs font-semibold truncate">TRACKER PRO</div>
-              <div className="text-amber-400 text-xs truncate">{tenantName}</div>
-            </div>
+    <div className="flex h-screen overflow-hidden bg-canvas">
+      <aside className="no-print flex w-56 flex-shrink-0 flex-col border-r border-line bg-white">
+        <div className="flex items-center gap-2.5 border-b border-line px-4 py-3.5">
+          <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center overflow-hidden rounded-md bg-brand">
+            {tenantLogo
+              ? <img src={tenantLogo} className="h-full w-full bg-white object-contain" alt="" />
+              : <span className="text-xs font-bold text-white">{(tenantName || "Super Tracker").split(/\s+/).map(w => w[0]).join("").slice(0, 2).toUpperCase()}</span>}
+          </div>
+          <div className="min-w-0">
+            <div className="truncate text-sm font-semibold text-ink">{tenantName || "Super Tracker"}</div>
+            <div className="text-[11px] text-muted">{t("Tracker Pro")}</div>
           </div>
         </div>
 
-        {/* Nav items */}
-        <nav className="flex-1 py-3 overflow-y-auto">
-          {visibleNav.map(item => (
-            <NavLink key={item.to} to={item.to} end={item.to === "/"}
-              className={({ isActive }) =>
-                `flex items-center gap-3 px-4 py-2.5 text-sm transition-all mx-2 rounded-lg mb-0.5
-                 ${isActive ? "bg-blue-50 text-blue-700 font-medium" : "text-gray-600 hover:bg-gray-50"}`
-              }>
-              <span className="text-base">{item.icon}</span>
-              <span>{t(item.label)}</span>
-            </NavLink>
-          ))}
+        <nav className="flex-1 overflow-y-auto py-2" aria-label={t("Main menu")}>
+          {SECTIONS.map(sec => {
+            const items = sec.items.filter(i => i.roles.includes(role || ""));
+            if (!items.length) return null;
+            return (
+              <div key={sec.title} className="mb-2">
+                <div className="px-4 pb-1 pt-3 text-[10px] font-semibold uppercase tracking-wider text-muted">{t(sec.title)}</div>
+                {items.map(item => (
+                  <NavLink key={item.to} to={item.to} end={item.end}
+                    className={({ isActive }) =>
+                      `flex items-center justify-between border-l-[3px] py-1.5 pl-[13px] pr-4 text-sm transition
+                       ${isActive ? "border-brand bg-brand-light font-medium text-brand-dark" : "border-transparent text-[#4C5A67] hover:bg-canvas"}`}>
+                    <span>{t(item.label)}</span>
+                    {item.badge && badges[item.badge] > 0 && (
+                      <span className="rounded-full bg-red-500 px-1.5 text-[10px] font-semibold leading-4 text-white">{badges[item.badge]}</span>
+                    )}
+                  </NavLink>
+                ))}
+              </div>
+            );
+          })}
         </nav>
 
-        {/* User + lang footer */}
-        <div className="p-3 border-t border-gray-100">
-          <div className="flex gap-1 mb-3">
-            {["EN","FR","IT"].map(l => (
-              <button key={l} onClick={() => { i18n.changeLanguage(l.toLowerCase()); localStorage.setItem("nt_lang",l.toLowerCase()); }}
-                className={`flex-1 text-xs py-1 rounded-md font-medium transition-all
-                  ${i18n.language===l.toLowerCase()?"bg-blue-600 text-white":"text-gray-500 hover:bg-gray-100"}`}>
-                {l}
-              </button>
-            ))}
-          </div>
+        <div className="border-t border-line p-3">
+          <LanguageSwitch className="mb-2.5" />
           <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-full bg-blue-100 flex items-center justify-center text-blue-700 text-xs font-semibold">
-              {fullName?.slice(0,2).toUpperCase() || "U"}
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-xs font-medium">{fullName}</div>
+              <div className="text-[11px] text-muted">{roleLabel(role)}</div>
             </div>
-            <div className="flex-1 min-w-0">
-              <div className="text-xs font-medium text-gray-800 truncate">{fullName}</div>
-              <div className="text-xs text-gray-400 capitalize">{role}</div>
-            </div>
-            <button onClick={() => { logout(); nav("/login"); }}
-              className="text-gray-400 hover:text-red-500 text-lg" title="Sign out">⏻</button>
+            <button onClick={() => { logout(); nav("/login"); }} className="text-xs text-muted hover:text-red-600">{t("logout")}</button>
           </div>
-          <p className="text-center text-gray-400 text-xs mt-2">© NEXUS RAJAN 2026</p>
         </div>
       </aside>
 
-      {/* Main content */}
-      <main className="flex-1 overflow-auto">
+      <main className="flex min-w-0 flex-1 flex-col overflow-auto">
         <Outlet />
       </main>
     </div>

@@ -8,6 +8,7 @@ from pydantic import BaseModel
 from ....core.database import get_master_db
 from ....core.security import hash_password, decode_token, create_token
 from ....services.tenant_provisioner import provision_tenant, deprovision_tenant
+from ....core.tenant import invalidate_tenant_cache  # per worker; other workers refresh within 60 s
 from ....core.config import settings
 import aiofiles, os, uuid
 from fastapi.security import OAuth2PasswordBearer
@@ -101,6 +102,7 @@ async def update_tenant(slug: str, req: UpdateTenantRequest, sa = Depends(requir
     sets = ", ".join(f"{k}=:{k}" for k in updates)
     updates["slug"] = slug
     await db.execute(text(f"UPDATE tenants SET {sets} WHERE slug=:slug"), updates)
+    invalidate_tenant_cache(slug)
     await db.commit()
     return {"message": "Updated"}
 
@@ -108,6 +110,7 @@ async def update_tenant(slug: str, req: UpdateTenantRequest, sa = Depends(requir
 async def delete_tenant(slug: str, sa = Depends(require_superadmin),
                         db: AsyncSession = Depends(get_master_db)):
     await deprovision_tenant(slug, db)
+    invalidate_tenant_cache(slug)
     return {"message": f"Tenant {slug} deleted"}
 
 @router.post("/tenants/{slug}/logo")

@@ -61,6 +61,7 @@ async def provision_tenant(slug: str, company_name: str, master_db: AsyncSession
         await tenant_conn.execute(schema_sql)
     finally:
         await tenant_conn.close()
+    await apply_tenant_migrations(pg_host, db_name, db_user, db_pass)
 
     # Insert tenant in master DB
     await master_db.execute(
@@ -89,7 +90,8 @@ async def deprovision_tenant(slug: str, master_db: AsyncSession):
         host=pg_host, user=pg_user, password=pg_pass, database="tracker_master"
     )
     try:
-        await conn.execute(f"DROP DATABASE IF EXISTS {tenant['db_name']}")
+        # FORCE: API workers keep pooled connections to every tenant DB they have served
+        await conn.execute(f"DROP DATABASE IF EXISTS {tenant['db_name']} WITH (FORCE)")
         await conn.execute(f"DROP USER IF EXISTS {tenant['db_user']}")
     finally:
         await conn.close()
@@ -98,3 +100,30 @@ async def deprovision_tenant(slug: str, master_db: AsyncSession):
         text("DELETE FROM tenants WHERE slug = :slug"), {"slug": slug}
     )
     await master_db.commit()
+
+_MIGRATIONS_PATH = os.path.join(os.path.dirname(__file__), "../models/tenant_migrations.sql")
+
+
+async def apply_tenant_migrations(host: str, db_name: str, db_user: str, db_pass: str):
+    """Run the idempotent upgrade script on one tenant DB (advisory lock: API workers start in parallel)."""
+    with open(_MIGRATIONS_PATH) as fh:
+        sql = fh.read()
+    conn = await asyncpg.connect(host=host, user=db_user, password=db_pass, database=db_name)
+    try:
+        await conn.execute("SELECT pg_advisory_lock(727001)")
+        try:
+            await conn.execute(sql)
+        finally:
+            await conn.execute("SELECT pg_advisory_unlock(727001)")
+    finally:
+        await conn.close()
+
+
+async def migrate_all_tenants(master_db: AsyncSession, logger):
+    _, _, host = _parse_master_url()
+    rows = await master_db.execute(text("SELECT slug, db_name, db_user, db_pass FROM tenants"))
+    for t in rows.mappings():
+        try:
+            await apply_tenant_migrations(host, t["db_name"], t["db_user"], t["db_pass"])
+        except Exception as exc:  # one broken tenant must not stop the API for the others
+            logger.error(f"Migration failed for tenant {t['slug']}: {exc}")

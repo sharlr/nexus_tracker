@@ -1,168 +1,177 @@
-// NEXUS RAJAN TRACKER EMPLOYEE — Visit detail: comments + photos + materials + end visit
-// © Copyright NEXUS RAJAN 2026 DJIBOUTI
-import React, { useState, useEffect } from "react";
-import { View, Text, ScrollView, TouchableOpacity, TextInput, Image,
-         StyleSheet, Alert, ActivityIndicator } from "react-native";
+// Visit: comments, photos, materials, and the "Complete Visit" form (rating, notes, signature)
+import React, { useCallback, useState } from "react";
+import { View, Text, ScrollView, TouchableOpacity, Image, StyleSheet, Alert, ActivityIndicator, TextInput } from "react-native";
+import { useFocusEffect, useNavigation, useRoute } from "@react-navigation/native";
 import * as ImagePicker from "expo-image-picker";
-import * as Location from "expo-location";
-import { useRoute } from "@react-navigation/native";
 import { useTranslation } from "react-i18next";
-import { getVisitFull, addComment, addPhoto, addMaterials, endVisit } from "../services/api";
+import { Card, Button, Badge, Field, Stars, Empty } from "../core/ui";
+import { C } from "../core/theme";
+import { getVisitFull, addVisitComment, addMaterials, addPhoto, addSignature, endVisit } from "../core/api";
+import { currentPosition } from "../core/device";
+import { getConnection } from "../core/session";
+import { errText, fmtTime, fmtDuration, num } from "../core/format";
+import SignaturePad from "../core/SignaturePad";
+
+const UNITS = ["pcs", "box", "kg", "L", "svc"];
+const RATING_LABEL = ["", "Poor", "Fair", "Good", "Very Good", "Excellent"];
 
 export default function VisitDetailScreen() {
   const { t } = useTranslation();
-  const { params } = useRoute();
-  const { visitId, clientName } = params;
-  const [visit, setVisit] = useState(null);
+  const nav = useNavigation();
+  const { id } = useRoute().params;
+  const [data, setData] = useState(null);
+  const [site, setSite] = useState("");
   const [comment, setComment] = useState("");
-  const [sending, setSending] = useState(false);
-  const [materialName, setMaterialName] = useState("");
-  const [materialQty, setMaterialQty] = useState("");
+  const [item, setItem] = useState({ name: "", qty: "1", unit: "pcs" });
+  const [rating, setRating] = useState(0);
+  const [notes, setNotes] = useState("");
+  const [signature, setSignature] = useState(null);
+  const [busy, setBusy] = useState("");
 
-  const load = () => getVisitFull(visitId).then(r => setVisit(r.data)).catch(()=>{});
-  useEffect(() => { load(); }, []);
+  const load = () => getVisitFull(id).then(r => {
+    setData(r.data);
+    nav.setOptions({ title: r.data.visit.client_name });
+  }).catch(e => Alert.alert(t("Error"), errText(e)));
+  useFocusEffect(useCallback(() => { load(); getConnection().then(c => setSite(c.site)); }, [id]));
 
-  const submitComment = async () => {
-    if (!comment.trim()) return;
-    setSending(true);
-    try { await addComment(visitId, comment); setComment(""); load(); } catch {}
-    finally { setSending(false); }
+  if (!data) return <ActivityIndicator style={{ marginTop: 40 }} color={C.brand} />;
+  const v = data.visit;
+  const active = v.is_active && !v.checked_out_at;
+  const run = async (key, fn) => { setBusy(key); try { await fn(); await load(); } catch (e) { Alert.alert(t("Error"), errText(e)); } finally { setBusy(""); } };
+
+  const sendComment = () => comment.trim() && run("comment", async () => { await addVisitComment(id, comment.trim()); setComment(""); });
+  const addItem = () => {
+    const q = parseFloat(item.qty.replace(",", "."));
+    if (!item.name.trim() || !(q > 0)) return Alert.alert(t("Enter the item name and a quantity"));
+    run("item", async () => { await addMaterials(id, [{ item_name: item.name.trim(), quantity: q, unit: item.unit }]); setItem({ name: "", qty: "1", unit: item.unit }); });
   };
-
-  const takePhoto = async () => {
-    const { status } = await ImagePicker.requestCameraPermissionsAsync();
-    if (status !== "granted") { Alert.alert("Camera permission needed"); return; }
-    const result = await ImagePicker.launchCameraAsync({ quality: 0.7, exif: false });
-    if (!result.canceled) {
-      try {
-        const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }).catch(()=>null);
-        await addPhoto(visitId, result.assets[0].uri, loc?.coords?.latitude, loc?.coords?.longitude, "");
-        load();
-      } catch (e) { Alert.alert("Error", "Could not upload photo"); }
-    }
+  const photo = async (fromCamera) => {
+    const perm = fromCamera ? await ImagePicker.requestCameraPermissionsAsync() : await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (perm.status !== "granted") return Alert.alert(t("Permission needed"), t("Allow access in the phone settings."));
+    const res = fromCamera
+      ? await ImagePicker.launchCameraAsync({ quality: 0.6 })
+      : await ImagePicker.launchImageLibraryAsync({ quality: 0.6, mediaTypes: ImagePicker.MediaTypeOptions.Images });
+    if (res.canceled) return;
+    const pos = await currentPosition().catch(() => null);
+    run("photo", () => addPhoto(id, res.assets[0].uri, pos?.latitude, pos?.longitude));
   };
-
-  const submitMaterial = async () => {
-    if (!materialName.trim()) return;
-    try {
-      await addMaterials(visitId, [{ item_name: materialName, quantity: parseFloat(materialQty)||null, unit: "" }]);
-      setMaterialName(""); setMaterialQty(""); load();
-    } catch {}
-  };
-
-  const handleEndVisit = async () => {
-    Alert.alert("End visit", "Mark this visit as complete?", [
-      { text:"Cancel", style:"cancel" },
-      { text:"End visit", style:"destructive", onPress: async () => {
-        try {
-          const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
-          await endVisit(visitId, { latitude: loc.coords.latitude, longitude: loc.coords.longitude });
-          load();
-        } catch (e) { Alert.alert("Error", e.message); }
-      }}
+  const complete = () => {
+    if (!rating) return Alert.alert(t("Rate the visit"), t("Choose 1 to 5 stars before completing."));
+    Alert.alert(t("Complete Visit"), t("Finish this visit now?"), [
+      { text: t("Cancel"), style: "cancel" },
+      { text: t("Complete Visit"), onPress: () => run("complete", async () => {
+        const pos = await currentPosition();
+        let signature_url = null;
+        if (signature) signature_url = (await addSignature(id, signature)).data.signature_url;
+        await endVisit(id, { rating, notes: notes.trim() || null, latitude: pos.latitude, longitude: pos.longitude, signature_url });
+        Alert.alert(t("Visit completed"), "", [{ text: "OK", onPress: () => nav.goBack() }]);
+      }) },
     ]);
   };
 
-  if (!visit) return <ActivityIndicator style={{ flex:1 }} color="#2490EF"/>;
+  const minutes = ((v.checked_out_at ? new Date(v.checked_out_at) : new Date()) - new Date(v.checked_in_at)) / 60000;
 
   return (
-    <ScrollView style={styles.container}>
-      <View style={styles.header}>
-        <Text style={styles.clientName}>{clientName}</Text>
-        {visit.visit?.is_active && (
-          <TouchableOpacity style={styles.endBtn} onPress={handleEndVisit}>
-            <Text style={styles.endBtnText}>End visit</Text>
-          </TouchableOpacity>
-        )}
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 30 }}>
+      <View style={st.head}>
+        <Text style={st.client}>📋 {v.client_name}</Text>
+        <Text style={st.sub}>{fmtTime(v.checked_in_at)}–{v.checked_out_at ? fmtTime(v.checked_out_at) : "…"} · {fmtDuration(minutes)}</Text>
+        {active ? <Badge tone="blue">{t("In progress")}</Badge> : <Badge tone="green">{t("Done")}</Badge>}
       </View>
 
-      {/* Comments */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Comments ({visit.comments?.length||0})</Text>
-        {visit.comments?.map(c => (
-          <View key={c.id} style={styles.commentRow}>
-            <Text style={styles.commentMeta}>{c.author} · {c.posted_at?.slice(0,16)}</Text>
-            <Text style={styles.commentText}>{c.content}</Text>
-          </View>
-        ))}
-        <View style={styles.inputRow}>
-          <TextInput value={comment} onChangeText={setComment} placeholder="Add a comment..."
-            placeholderTextColor="#9CA3AF" style={styles.textInput} multiline/>
-          <TouchableOpacity style={styles.sendBtn} onPress={submitComment} disabled={sending}>
-            {sending?<ActivityIndicator color="#fff" size="small"/>:<Text style={styles.sendBtnText}>Send</Text>}
-          </TouchableOpacity>
+      <Card title={t("Rating")}>
+        <View style={{ padding: 14 }}>
+          <Stars value={active ? rating : v.rating} onChange={active ? setRating : undefined} />
+          <Text style={st.sub}>{t(RATING_LABEL[(active ? rating : v.rating) || 0] || "")}</Text>
         </View>
-      </View>
+      </Card>
 
-      {/* Photos */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Photos ({visit.photos?.length||0})</Text>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-          {visit.photos?.map(p => (
-            <View key={p.id} style={styles.photoBox}>
-              <Image source={{uri:p.file_url}} style={styles.photo} resizeMode="cover"/>
-              <Text style={styles.photoMeta}>{p.captured_at?.slice(11,16)}</Text>
+      <Card title={t("Visit notes")}>
+        <View style={{ padding: 14, paddingBottom: 2 }}>
+          {active ? <Field value={notes} onChangeText={setNotes} multiline placeholder={t("What was done, what the client said…")} />
+            : <Text style={st.body}>{v.notes || "—"}</Text>}
+        </View>
+      </Card>
+
+      <Card title={t("Materials & services")}>
+        {data.materials.map(m => (
+          <View key={m.id} style={st.mat}><Text style={st.body}>{m.item_name}</Text><Text style={st.sub}>{num(m.quantity, Number(m.quantity) % 1 ? 1 : 0)} {m.unit || ""}</Text></View>
+        ))}
+        {!data.materials.length && <Empty>{t("None recorded.")}</Empty>}
+        {active && (
+          <View style={{ padding: 12 }}>
+            <View style={{ flexDirection: "row", gap: 8 }}>
+              <TextInput value={item.name} onChangeText={x => setItem({ ...item, name: x })} placeholder={t("Item or service")} placeholderTextColor="#9AA4AD" style={[st.input, { flex: 1 }]} />
+              <TextInput value={item.qty} onChangeText={x => setItem({ ...item, qty: x })} keyboardType="decimal-pad" style={[st.input, { width: 64, textAlign: "center" }]} />
             </View>
-          ))}
-          <TouchableOpacity style={styles.addPhotoBtn} onPress={takePhoto}>
-            <Text style={styles.addPhotoBtnText}>📷{`\n`}Photo</Text>
-          </TouchableOpacity>
-        </ScrollView>
-      </View>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginVertical: 8 }}>
+              {UNITS.map(u => (
+                <TouchableOpacity key={u} onPress={() => setItem({ ...item, unit: u })} style={[st.chip, item.unit === u && st.chipOn]}>
+                  <Text style={{ color: item.unit === u ? "#fff" : C.muted, fontWeight: "600" }}>{t(u)}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            <Button kind="outline" title={`+ ${t("Add item")}`} onPress={addItem} loading={busy === "item"} />
+          </View>
+        )}
+      </Card>
 
-      {/* Materials */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Materials ({visit.materials?.length||0})</Text>
-        {visit.materials?.map(m => (
-          <View key={m.id} style={styles.materialRow}>
-            <Text style={styles.materialName}>{m.item_name}</Text>
-            <Text style={styles.materialQty}>{m.quantity} {m.unit||""}</Text>
+      <Card title={`${t("Photos")} (${data.photos.length})${v.signature_url ? ` · ${t("signature")} ✓` : ""}`}>
+        <ScrollView horizontal contentContainerStyle={{ padding: 12, gap: 8 }}>
+          {data.photos.map(p => <Image key={p.id} source={{ uri: site + p.file_url }} style={st.photo} />)}
+          {v.signature_url ? <Image source={{ uri: site + v.signature_url }} style={[st.photo, { resizeMode: "contain", backgroundColor: "#fff" }]} /> : null}
+          {active && (
+            <>
+              <TouchableOpacity style={st.add} onPress={() => photo(true)}><Text style={{ fontSize: 24 }}>📷</Text><Text style={st.sub}>{t("Camera")}</Text></TouchableOpacity>
+              <TouchableOpacity style={st.add} onPress={() => photo(false)}><Text style={{ fontSize: 24 }}>🖼️</Text><Text style={st.sub}>{t("Gallery")}</Text></TouchableOpacity>
+            </>
+          )}
+          {busy === "photo" && <ActivityIndicator color={C.brand} />}
+        </ScrollView>
+      </Card>
+
+      {active && (
+        <Card title={t("Customer signature")}>
+          <View style={{ padding: 12 }}>
+            {signature ? (
+              <View>
+                <Image source={{ uri: signature }} style={{ height: 120, resizeMode: "contain", backgroundColor: "#fff" }} />
+                <Button kind="outline" title={t("Sign again")} onPress={() => setSignature(null)} style={{ height: 40, marginTop: 8 }} />
+              </View>
+            ) : <SignaturePad onSaved={setSignature} />}
+            <Text style={[st.sub, { marginTop: 6 }]}>{signature ? `✍️ ${t("Captured")}` : t("Ask the client to sign above, then tap “Use signature”.")}</Text>
+          </View>
+        </Card>
+      )}
+
+      <Card title={`${t("Comments")} (${data.comments.length})`}>
+        {data.comments.map(c => (
+          <View key={c.id} style={st.comment}>
+            <Text style={st.sub}>{c.author} · {fmtTime(c.posted_at)}</Text>
+            <Text style={st.body}>{c.content}</Text>
           </View>
         ))}
-        <View style={styles.inputRow}>
-          <TextInput value={materialName} onChangeText={setMaterialName} placeholder="Item name"
-            placeholderTextColor="#9CA3AF" style={[styles.textInput,{flex:2}]}/>
-          <TextInput value={materialQty} onChangeText={setMaterialQty} placeholder="Qty"
-            placeholderTextColor="#9CA3AF" keyboardType="numeric" style={[styles.textInput,{flex:1}]}/>
-          <TouchableOpacity style={styles.sendBtn} onPress={submitMaterial}>
-            <Text style={styles.sendBtnText}>Add</Text>
-          </TouchableOpacity>
+        <View style={{ flexDirection: "row", gap: 8, padding: 12 }}>
+          <TextInput value={comment} onChangeText={setComment} placeholder={t("Write a comment…")} placeholderTextColor="#9AA4AD" style={[st.input, { flex: 1 }]} />
+          <Button title={t("Send")} onPress={sendComment} loading={busy === "comment"} style={{ height: 44 }} />
         </View>
-      </View>
-      <Text style={styles.copy}>© Copyright NEXUS RAJAN 2026 DJIBOUTI</Text>
+      </Card>
+
+      {active && <Button kind="success" icon="✓" title={t("Complete Visit")} onPress={complete} loading={busy === "complete"} style={{ marginHorizontal: 12, marginTop: 16 }} />}
     </ScrollView>
   );
 }
 
-const styles = StyleSheet.create({
-  container:{flex:1,backgroundColor:"#F8FAFC"},
-  header:{padding:16,backgroundColor:"#0D1F3C",flexDirection:"row",alignItems:"center",justifyContent:"space-between"},
-  clientName:{color:"#C9963D",fontSize:17,fontWeight:"700",flex:1},
-  endBtn:{backgroundColor:"#DC2626",paddingHorizontal:14,paddingVertical:8,borderRadius:10},
-  endBtnText:{color:"#fff",fontWeight:"700",fontSize:13},
-  section:{backgroundColor:"#fff",margin:12,borderRadius:12,overflow:"hidden",
-    shadowColor:"#000",shadowOpacity:0.04,shadowRadius:6,elevation:2},
-  sectionTitle:{padding:14,fontSize:14,fontWeight:"700",color:"#111827",
-    borderBottomWidth:0.5,borderBottomColor:"#F3F4F6"},
-  commentRow:{padding:12,borderBottomWidth:0.5,borderBottomColor:"#F9FAFB"},
-  commentMeta:{fontSize:11,color:"#9CA3AF",marginBottom:4},
-  commentText:{fontSize:14,color:"#374151",lineHeight:20},
-  inputRow:{flexDirection:"row",alignItems:"flex-end",padding:12,gap:8},
-  textInput:{flex:1,backgroundColor:"#F9FAFB",borderRadius:10,paddingHorizontal:12,
-    paddingVertical:8,fontSize:14,color:"#111827",borderWidth:0.5,borderColor:"#E5E7EB",minHeight:40},
-  sendBtn:{height:40,paddingHorizontal:14,backgroundColor:"#0D1F3C",borderRadius:10,
-    alignItems:"center",justifyContent:"center"},
-  sendBtnText:{color:"#C9963D",fontWeight:"700",fontSize:13},
-  photoBox:{marginLeft:12,marginVertical:8,alignItems:"center"},
-  photo:{width:100,height:100,borderRadius:10},
-  photoMeta:{fontSize:10,color:"#9CA3AF",marginTop:4},
-  addPhotoBtn:{width:100,height:100,borderRadius:10,borderWidth:1.5,borderColor:"#E5E7EB",
-    borderStyle:"dashed",alignItems:"center",justifyContent:"center",
-    margin:12,backgroundColor:"#F9FAFB"},
-  addPhotoBtnText:{textAlign:"center",color:"#6B7280",fontSize:12},
-  materialRow:{flexDirection:"row",justifyContent:"space-between",
-    padding:12,borderBottomWidth:0.5,borderBottomColor:"#F9FAFB"},
-  materialName:{fontSize:13,color:"#374151",flex:1},
-  materialQty:{fontSize:13,color:"#6B7280",fontWeight:"600"},
-  copy:{textAlign:"center",color:"#D1D5DB",fontSize:10,marginVertical:16},
+const st = StyleSheet.create({
+  head: { backgroundColor: C.brandLight, borderBottomWidth: 1, borderBottomColor: "#BBD9F8", padding: 14, gap: 4 },
+  client: { fontSize: 18, fontWeight: "800", color: C.brandDark },
+  sub: { fontSize: 12, color: C.muted, marginTop: 2 },
+  body: { fontSize: 14, color: C.ink },
+  mat: { flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 14, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: "#F0F2F4" },
+  input: { height: 44, borderWidth: 1, borderColor: C.line, borderRadius: 8, paddingHorizontal: 10, fontSize: 14, color: C.ink, backgroundColor: "#fff" },
+  chip: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 14, borderWidth: 1, borderColor: C.line },
+  chipOn: { backgroundColor: C.brand, borderColor: C.brand },
+  photo: { width: 96, height: 96, borderRadius: 8, backgroundColor: "#EEF1F3" },
+  add: { width: 96, height: 96, borderRadius: 8, borderWidth: 1, borderStyle: "dashed", borderColor: C.line, alignItems: "center", justifyContent: "center", backgroundColor: "#fff" },
+  comment: { paddingHorizontal: 14, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: "#F0F2F4" },
 });

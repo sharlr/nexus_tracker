@@ -1,89 +1,99 @@
-// NEXUS RAJAN TRACKER EMPLOYEE — Tasks (Kanban: open, in progress, done)
-// © Copyright NEXUS RAJAN 2026 DJIBOUTI
-import React, { useState, useCallback } from "react";
-import { View, Text, ScrollView, TouchableOpacity, RefreshControl, StyleSheet, Alert } from "react-native";
-import { useFocusEffect } from "@react-navigation/native";
+// My tasks (guide: filter chips, recurring ↻, priority, due, checklist progress, comment count)
+import React, { useCallback, useState } from "react";
+import { View, Text, ScrollView, TouchableOpacity, RefreshControl, StyleSheet } from "react-native";
+import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import { useTranslation } from "react-i18next";
-import { listTasks, completeTask } from "../services/api";
+import { Badge, Empty } from "../core/ui";
+import { C } from "../core/theme";
+import { listTasks } from "../core/api";
+import { fmtDay, todayISO } from "../core/format";
 
-const PRIORITY_COLORS = { high:"#EF4444", medium:"#F59E0B", low:"#22C55E" };
+const FILTERS = [["all", "All"], ["open", "Open"], ["in_progress", "In progress"], ["completed", "Done"]];
+const PRIO = { high: ["red", "High"], medium: ["amber", "Medium"], low: ["green", "Low"] };
+const RECUR = { daily: "Daily", weekly: "Weekly", monthly: "Monthly" };
 
 export default function TasksScreen() {
   const { t } = useTranslation();
+  const nav = useNavigation();
   const [tasks, setTasks] = useState([]);
-  const [filter, setFilter] = useState("open");
+  const [filter, setFilter] = useState("all");
   const [refreshing, setRefreshing] = useState(false);
 
-  const load = async () => {
-    try { const r = await listTasks(); setTasks(r.data); } catch {}
+  const load = () => listTasks().then(r => setTasks(r.data.filter(x => x.status !== "cancelled"))).catch(() => {});
+  useFocusEffect(useCallback(() => { load(); }, []));
+
+  const shown = tasks.filter(x => filter === "all" || x.status === filter);
+  const openCount = tasks.filter(x => x.status === "open" || x.status === "in_progress").length;
+  const due = (x) => {
+    if (x.status === "completed") return <Badge tone="green">{t("Done")}</Badge>;
+    if (!x.due_date) return null;
+    const today = todayISO();
+    if (x.due_date === today) return <Badge tone="amber">{t("Due today")}</Badge>;
+    if (x.due_date < today) return <Badge tone="red">{t("Overdue")} · {fmtDay(x.due_date)}</Badge>;
+    return <Badge tone="gray">{t("Due")} {fmtDay(x.due_date)}</Badge>;
   };
-
-  useFocusEffect(useCallback(() => { load(); },[]) );
-  const onRefresh = async () => { setRefreshing(true); await load(); setRefreshing(false); };
-
-  const handleComplete = (id) => {
-    Alert.alert("Complete task", "Mark this task as done?", [
-      { text:"Cancel", style:"cancel" },
-      { text:"Complete", onPress: async () => {
-        try { await completeTask(id); load(); } catch {}
-      }}
-    ]);
-  };
-
-  const filtered = tasks.filter(t => t.status === filter);
 
   return (
-    <View style={{ flex:1, backgroundColor:"#F8FAFC" }}>
-      <View style={styles.filterRow}>
-        {["open","in_progress","completed"].map(s => (
-          <TouchableOpacity key={s} onPress={() => setFilter(s)}
-            style={[styles.filterBtn, filter===s && styles.filterBtnActive]}>
-            <Text style={[styles.filterText, filter===s && styles.filterTextActive]}>
-              {s.replace("_"," ")}
-            </Text>
+    <View style={{ flex: 1 }}>
+      <View style={st.filters}>
+        {FILTERS.map(([k, l]) => (
+          <TouchableOpacity key={k} onPress={() => setFilter(k)} style={[st.chip, filter === k && st.chipOn]}>
+            <Text style={[st.chipText, filter === k && { color: "#fff" }]}>{t(l)}</Text>
           </TouchableOpacity>
         ))}
+        <View style={{ flex: 1 }} />
+        {openCount > 0 && <Badge tone="red">{t("{{n}} open", { n: openCount })}</Badge>}
       </View>
-      <ScrollView refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#2490EF"/>}>
-        {filtered.map(task => (
-          <View key={task.id} style={styles.taskCard}>
-            <View style={styles.taskHeader}>
-              <View style={[styles.priorityDot,{backgroundColor:PRIORITY_COLORS[task.priority]||"#9CA3AF"}]}/>
-              <Text style={styles.taskTitle} numberOfLines={2}>{task.title}</Text>
-            </View>
-            {task.client_name && <Text style={styles.taskClient}>📍 {task.client_name}</Text>}
-            {task.due_date && <Text style={styles.taskDue}>Due: {task.due_date}</Text>}
-            {task.status !== "completed" && (
-              <TouchableOpacity style={styles.completeBtn} onPress={() => handleComplete(task.id)}>
-                <Text style={styles.completeBtnText}>✓ Mark complete</Text>
-              </TouchableOpacity>
-            )}
-          </View>
-        ))}
-        {filtered.length===0 && <Text style={styles.empty}>No {filter.replace("_"," ")} tasks</Text>}
-        <Text style={styles.copy}>© Copyright NEXUS RAJAN 2026 DJIBOUTI</Text>
+      <ScrollView refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} colors={[C.brand]} />}
+        contentContainerStyle={{ paddingBottom: 20 }}>
+        {shown.map(x => {
+          const [tone, label] = PRIO[x.priority] || PRIO.medium;
+          return (
+            <TouchableOpacity key={x.id} onPress={() => nav.navigate("TaskDetail", { id: x.id })}
+              style={[st.card, { borderLeftColor: x.requested_by_customer ? C.brand : x.status === "completed" ? C.green : tone === "red" ? C.red : C.line }, x.status === "completed" && { opacity: 0.7 }]}>
+              {x.requested_by_customer ? <Text style={st.customer}>{t("Requested by customer")}</Text> : null}
+              <View style={st.titleRow}>
+                <Text style={st.title} numberOfLines={2}>{x.title}</Text>
+                {x.is_recurring ? <Text style={{ color: C.brand, fontSize: 16 }}>↻</Text> : null}
+              </View>
+              <Text style={st.client}>{x.client_name || t("Internal")}</Text>
+              <View style={st.badges}>
+                {x.is_recurring && x.recur_pattern ? <Badge tone="blue">↻ {t(RECUR[x.recur_pattern] || x.recur_pattern)}</Badge> : null}
+                <Badge tone={tone}>{t(label)}</Badge>
+                {due(x)}
+              </View>
+              {x.checklist_total > 0 && (
+                <View style={{ marginTop: 8 }}>
+                  <Text style={st.meta}>{t("Checklist")} {x.checklist_done}/{x.checklist_total}</Text>
+                  <View style={st.bar}><View style={[st.fill, { width: `${(x.checklist_done / x.checklist_total) * 100}%` }]} /></View>
+                </View>
+              )}
+              <View style={st.foot}>
+                <Text style={st.meta}>TASK-{new Date(x.created_at).getFullYear()}-{String(x.id).padStart(4, "0")}</Text>
+                {x.comment_count > 0 ? <Text style={[st.meta, { color: C.brand }]}>💬 {t("{{n}} comments", { n: x.comment_count })}</Text> : null}
+              </View>
+            </TouchableOpacity>
+          );
+        })}
+        {!shown.length && <Empty>{t("No tasks")}</Empty>}
       </ScrollView>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  filterRow:{flexDirection:"row",padding:12,gap:8},
-  filterBtn:{flex:1,paddingVertical:8,borderRadius:10,borderWidth:1,
-    borderColor:"#E5E7EB",alignItems:"center",backgroundColor:"#fff"},
-  filterBtnActive:{backgroundColor:"#0D1F3C",borderColor:"#0D1F3C"},
-  filterText:{fontSize:12,color:"#6B7280",fontWeight:"500",textTransform:"capitalize"},
-  filterTextActive:{color:"#fff"},
-  taskCard:{backgroundColor:"#fff",margin:12,marginTop:0,borderRadius:12,padding:14,
-    shadowColor:"#000",shadowOpacity:0.04,shadowRadius:6,elevation:2},
-  taskHeader:{flexDirection:"row",gap:10,marginBottom:8},
-  priorityDot:{width:10,height:10,borderRadius:5,marginTop:4,flexShrink:0},
-  taskTitle:{fontSize:14,fontWeight:"600",color:"#111827",flex:1,lineHeight:20},
-  taskClient:{fontSize:12,color:"#6B7280",marginBottom:4},
-  taskDue:{fontSize:12,color:"#9CA3AF",marginBottom:8},
-  completeBtn:{height:36,backgroundColor:"#DCFCE7",borderRadius:8,
-    alignItems:"center",justifyContent:"center"},
-  completeBtnText:{color:"#16A34A",fontWeight:"700",fontSize:13},
-  empty:{textAlign:"center",color:"#9CA3AF",padding:32},
-  copy:{textAlign:"center",color:"#D1D5DB",fontSize:10,marginVertical:16},
+const st = StyleSheet.create({
+  filters: { flexDirection: "row", alignItems: "center", gap: 6, padding: 10, backgroundColor: "#fff", borderBottomWidth: 1, borderBottomColor: C.line },
+  chip: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 6, backgroundColor: "#EEF1F3" },
+  chipOn: { backgroundColor: C.brand },
+  chipText: { fontSize: 12, fontWeight: "700", color: C.muted },
+  card: { backgroundColor: "#fff", marginHorizontal: 12, marginTop: 10, padding: 12, borderRadius: 10, borderWidth: 1, borderColor: C.line, borderLeftWidth: 4 },
+  customer: { fontSize: 11, fontWeight: "700", color: C.brand, marginBottom: 2 },
+  titleRow: { flexDirection: "row", justifyContent: "space-between", gap: 8 },
+  title: { fontSize: 15, fontWeight: "700", color: C.ink, flex: 1 },
+  client: { fontSize: 12, color: C.brand, marginTop: 2 },
+  badges: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 8 },
+  meta: { fontSize: 11, color: C.muted },
+  bar: { height: 4, backgroundColor: "#E5E9EC", borderRadius: 2, marginTop: 3 },
+  fill: { height: 4, backgroundColor: C.brand, borderRadius: 2 },
+  foot: { flexDirection: "row", justifyContent: "space-between", marginTop: 8, paddingTop: 6, borderTopWidth: 1, borderTopColor: "#F0F2F4" },
 });

@@ -2,5 +2,29 @@
 @tailwind components;
 @tailwind utilities;
 :root { --gold: #C9963D; --navy: #0D1F3C; }
-body { @apply bg-gray-50 text-gray-900; font-family: system-ui, sans-serif; }
-.leaflet-container { border-radius: 0.5rem; }
+body { @apply bg-canvas text-ink; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+.leaflet-container { font-family: inherit; }
+
+@layer components {
+  .btn { @apply inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition disabled:opacity-50 disabled:cursor-not-allowed; }
+  .btn-primary { @apply btn bg-brand text-white hover:bg-brand-dark; }
+  .btn-outline { @apply btn border border-line bg-white text-ink hover:bg-canvas; }
+  .btn-danger { @apply btn border border-red-200 bg-white text-red-600 hover:bg-red-50; }
+  .input { @apply w-full rounded-md border border-line bg-white px-2.5 py-1.5 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand/20; }
+  .card { @apply rounded-lg border border-line bg-white; }
+  .th { @apply px-4 py-2.5 text-left text-xs font-semibold text-muted bg-[#F7F9FA] border-b border-line whitespace-nowrap; }
+  .td { @apply px-4 py-2.5 text-sm border-b border-[#EBEEF0] align-middle; }
+}
+
+/* PDF export = browser print of the current page without the app chrome */
+@media print {
+  .no-print { display: none !important; }
+  body { background: white; }
+  main { overflow: visible !important; }
+  .card { break-inside: avoid; }
+}
+
+/* Route Replay walker: a little step bounce while playing */
+@keyframes nt-walk { 0%, 100% { transform: translateY(0) } 50% { transform: translateY(-3px) } }
+.walking .walker-body { animation: nt-walk .45s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .walking .walker-body { animation: none; } }

@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import JSONResponse
 from contextlib import asynccontextmanager
-import os, logging
+import os, logging, asyncio
 
 from .core.database import init_master_db
 from .core.config import settings
@@ -29,9 +29,11 @@ async def lifespan(app: FastAPI):
             {"e": settings.SUPERADMIN_EMAIL}
         )
         if not existing.scalar():
+            # ON CONFLICT: both uvicorn workers run this on first boot
             await db.execute(text("""
                 INSERT INTO super_admins (email, hashed_pass, full_name)
                 VALUES (:email, :pass, 'NEXUS RAJAN Super Admin')
+                ON CONFLICT (email) DO NOTHING
             """), {
                 "email": settings.SUPERADMIN_EMAIL,
                 "pass": hash_password(settings.SUPERADMIN_PASSWORD)
@@ -39,11 +41,18 @@ async def lifespan(app: FastAPI):
             await db.commit()
             logger.info(f"Super-admin created: {settings.SUPERADMIN_EMAIL}")
 
+    from .services.tenant_provisioner import migrate_all_tenants
+    from .services.alert_engine import scheduler_loop
+    async with MasterSession() as db:
+        await migrate_all_tenants(db, logger)
+    scheduler = asyncio.create_task(scheduler_loop(logger))
+
     os.makedirs(os.path.join(settings.UPLOAD_DIR, "logos"), exist_ok=True)
     os.makedirs(os.path.join(settings.UPLOAD_DIR, "avatars"), exist_ok=True)
     os.makedirs(os.path.join(settings.UPLOAD_DIR, "visits"), exist_ok=True)
     logger.info("NEXUS RAJAN TRACKER PRO — Ready")
     yield
+    scheduler.cancel()
     logger.info("NEXUS RAJAN TRACKER PRO — Shutting down")
 
 app = FastAPI(

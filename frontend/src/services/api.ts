@@ -24,8 +24,8 @@ api.interceptors.response.use(
           return null;
         }
       })();
-      localStorage.clear();
-      window.location.href = role === "superadmin" ? "/superadmin/login" : "/login";
+      ["nt_auth", "nt_token", "nt_slug"].forEach(k => localStorage.removeItem(k)); // keep the language choice
+      window.location.href = role === "superadmin" ? "/superadmin/login" : role === "customer" ? "/portal/login" : "/login";
     }
     return Promise.reject(err);
   }
@@ -91,7 +91,7 @@ export const markAlertRead = (id: number) => api.post(`/alerts/${id}/read`);
 export const markAllAlertsRead = () => api.post("/alerts/mark-all-read");
 
 // Clients
-export const listClients = () => api.get("/visits/clients");
+export const listClients = (params?: any) => api.get("/clients", { params });
 export const startVisit = (data: any) => api.post("/visits/start", data);
 export const endVisit = (visitId: number, data: any) => api.post(`/visits/${visitId}/end`, data);
 
@@ -105,4 +105,36 @@ export const getEmployeeJourney = (empId: number, dateFrom: string, dateTo: stri
 
 // Additional
 export const getEmployees = (params?: any) => api.get("/employees", { params });
-export const createClient = (data: any) => api.post("/visits/clients", data);
+export const createClient = (data: any) => api.post("/clients", data);
+
+// Daily report
+export const reportDaily = (forDate: string) => api.get("/reports/daily", { params: { for_date: forDate } });
+
+// Clients (admin) + customer portal accounts
+export const updateClient = (id: number, data: any) => api.patch(`/clients/${id}`, data);
+export const importClients = (rows: any[]) => api.post("/clients/import", rows);
+export const listPortalUsers = (clientId: number) => api.get(`/clients/${clientId}/portal-users`);
+export const createPortalUser = (clientId: number, data: any) => api.post(`/clients/${clientId}/portal-users`, data);
+export const setPortalUserActive = (id: number, isActive: boolean) =>
+  api.patch(`/clients/portal-users/${id}`, null, { params: { is_active: isActive } });
+
+// Tasks (detail, checklist, comments)
+export const getTask = (id: number) => api.get(`/tasks/${id}`);
+export const addTaskComment = (id: number, content: string) => api.post(`/tasks/${id}/comments`, { content });
+export const addChecklistItem = (taskId: number, item: string) => api.post(`/tasks/${taskId}/checklist`, { item });
+export const updateChecklistItem = (itemId: number, data: any) => api.patch(`/tasks/checklist/${itemId}`, data);
+export const deleteChecklistItem = (itemId: number) => api.delete(`/tasks/checklist/${itemId}`);
+
+// Alerts / visits
+export const getUnreadAlertCount = () => api.get("/alerts/unread-count");
+export const getVisitFull = (id: number) => api.get(`/visits/${id}/full`);
+
+// Customer portal
+export const portalLogin = (email: string, password: string) =>
+  api.post("/portal/login", new URLSearchParams({ username: email, password }));
+export const portalMe = () => api.get("/portal/me");
+export const portalTasks = () => api.get("/portal/tasks");
+export const portalTask = (id: number) => api.get(`/portal/tasks/${id}`);
+export const portalComment = (id: number, content: string) => api.post(`/portal/tasks/${id}/comments`, { content });
+export const portalRequest = (data: any) => api.post("/portal/requests", data);
+export const portalVisits = () => api.get("/portal/visits");
