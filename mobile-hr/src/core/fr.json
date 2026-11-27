@@ -277,5 +277,6 @@
  "{{name}} did not check out on {{date}}": "{{name}} n'a pas pointé sa sortie le {{date}}",
  "{{name}} did not check out": "{{name}} n'a pas pointé sa sortie",
  "{{name}} left the assigned territory": "{{name}} a quitté le secteur assigné",
- "{{name}} has not checked in today": "{{name}} n'a pas pointé aujourd'hui"
+ "{{name}} has not checked in today": "{{name}} n'a pas pointé aujourd'hui",
+ "Show password": "Afficher le mot de passe"
 }
