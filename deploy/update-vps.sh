@@ -44,6 +44,8 @@ for v in MASTER_DB_PASS SECRET_KEY; do grep -q "^$v=" "$HERE/.env" || { echo "$v
 # 3. rebuild under the same project name (same volumes, same data)
 cd "$HERE"
 docker compose -p "$PROJECT" up -d --build --remove-orphans
+# nginx keeps the old container addresses of rebuilt api/frontend until restarted (otherwise: 502 Bad Gateway)
+docker restart tracker-nginx >/dev/null
 
 # 4. verify the data volume did not change
 VOLUME_AFTER=$(docker inspect tracker-postgres-master --format '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Name}}{{end}}{{end}}')
