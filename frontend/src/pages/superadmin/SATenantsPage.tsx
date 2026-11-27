@@ -81,7 +81,7 @@ export default function SATenantsPage() {
             <label className="text-xs font-medium text-gray-600 block mb-1" htmlFor="f-slug">{t("Subdomain")}</label>
             <div className="flex items-center gap-2">
               <input id="f-slug" name="slug" value={form.slug} onChange={onChange} required className="flex-1 h-10 border border-gray-300 rounded-lg px-3 text-sm" placeholder="alphacorp" />
-              <span className="text-xs text-gray-400 whitespace-nowrap">.tr.nexusrajan.dj</span>
+              <span className="text-xs text-gray-400 whitespace-nowrap">.tr.nexusrajan.com</span>
             </div>
           </div>
           <div>
@@ -119,7 +119,7 @@ export default function SATenantsPage() {
                 <tr key={x.id} className="hover:bg-gray-50">
                   <td className="px-5 py-3">
                     <Link to={`/superadmin/tenants/${x.slug}`} className="font-medium text-gray-900 hover:text-blue-600">{x.name}</Link>
-                    <div className="text-xs text-gray-400">{x.slug}.tr.nexusrajan.dj</div>
+                    <div className="text-xs text-gray-400">{x.slug}.tr.nexusrajan.com</div>
                   </td>
                   <td className="px-5 py-3 text-gray-600">{t(PLAN[x.plan] || x.plan)}</td>
                   <td className="px-5 py-3 text-gray-600">{x.max_employees}</td>

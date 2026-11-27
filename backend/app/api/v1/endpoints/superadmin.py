@@ -75,7 +75,7 @@ async def create_tenant(req: CreateTenantRequest, sa = Depends(require_superadmi
         await ts.commit()
 
     return {"message": "Tenant created", "slug": creds["slug"],
-            "url": f"https://{creds['slug']}.tr.nexusrajan.dj"}
+            "url": f"https://{creds['slug']}.tr.nexusrajan.com"}
 
 @router.get("/tenants")
 async def list_tenants(sa = Depends(require_superadmin), db: AsyncSession = Depends(get_master_db)):

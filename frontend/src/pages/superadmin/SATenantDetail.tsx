@@ -79,7 +79,7 @@ export default function SATenantDetail() {
         <div className="flex-1 min-w-0">
           <h1 className="text-xl font-semibold text-gray-900">{tenant.name}</h1>
           <p className="text-sm text-gray-500">
-            https://{tenant.slug}.tr.nexusrajan.dj · {t(PLAN[tenant.plan] || tenant.plan)} · {t("{{n}} employees max", { n: tenant.max_employees })}
+            https://{tenant.slug}.tr.nexusrajan.com · {t(PLAN[tenant.plan] || tenant.plan)} · {t("{{n}} employees max", { n: tenant.max_employees })}
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${tenant.is_active ? "bg-green-100 text-green-700" : "bg-red-100 text-red-600"}`}>

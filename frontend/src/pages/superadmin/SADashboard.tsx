@@ -36,7 +36,7 @@ export default function SADashboard() {
       <div className="flex items-center justify-between mb-6">
         <div>
           <h1 className="text-xl font-semibold text-gray-900">{t("Dashboard")}</h1>
-          <p className="text-sm text-gray-500 mt-0.5">{t("All companies")} · tr.nexusrajan.dj</p>
+          <p className="text-sm text-gray-500 mt-0.5">{t("All companies")} · tr.nexusrajan.com</p>
         </div>
         <Link to="/superadmin/tenants" className="px-4 py-2 rounded-lg text-sm font-medium text-gray-900" style={{ background: "#C9963D" }}>
           + {t("New company")}
@@ -61,7 +61,7 @@ export default function SADashboard() {
               <div className={`w-2.5 h-2.5 rounded-full flex-shrink-0 ${x.is_active ? "bg-green-500" : "bg-red-400"}`} />
               <div className="flex-1 min-w-0">
                 <div className="text-sm font-medium text-gray-900 truncate">{x.name}</div>
-                <div className="text-xs text-gray-400">{x.slug}.tr.nexusrajan.dj · {t(PLAN[x.plan] || x.plan)}</div>
+                <div className="text-xs text-gray-400">{x.slug}.tr.nexusrajan.com · {t(PLAN[x.plan] || x.plan)}</div>
               </div>
               <div className="text-xs text-gray-400">{t("{{n}} employees max", { n: x.max_employees })}</div>
             </Link>
