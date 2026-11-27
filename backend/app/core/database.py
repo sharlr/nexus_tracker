@@ -26,7 +26,8 @@ def get_tenant_db_url(db_name: str, db_user: str, db_pass: str) -> str:
     return f"postgresql+asyncpg://{db_user}:{db_pass}@{host}/{db_name}"
 
 async def get_tenant_engine(db_name: str, db_user: str, db_pass: str):
-    key = db_name
+    # Keyed by credentials too: a company deleted and re-created with the same slug gets a new DB password
+    key = f"{db_name}:{db_user}:{db_pass}"
     if key not in _tenant_engines:
         url = get_tenant_db_url(db_name, db_user, db_pass)
         _tenant_engines[key] = create_async_engine(

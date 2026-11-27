@@ -1,5 +1,6 @@
 -- NEXUS RAJAN TRACKER PRO — demo data for the "demo" tenant (database tracker_demo)
--- Re-runnable: wipes everything in the tenant except admin@demo.local, then regenerates
+-- Re-runnable: wipes everything in the tenant except the company admin account (the first admin user,
+-- whatever its email), then regenerates. All demo users get the password demo1234.
 -- the last 7 days (today included) around Djibouti City. All demo users: password demo1234.
 -- Run: docker compose exec -T tracker-postgres-master psql -U tracker_master -d tracker_demo -f - < backend/demo_seed.sql
 \set ON_ERROR_STOP on
@@ -9,12 +10,18 @@ BEGIN;
 TRUNCATE alerts, task_comments, task_assignments, tasks, material_deliveries, visit_photos,
          visit_comments, client_visits, customer_users, clients, shifts, location_pings,
          duty_schedules, hr_monitored_employees, hr_notif_settings RESTART IDENTITY CASCADE;
-DELETE FROM users WHERE email <> 'admin@demo.local';
+-- bcrypt hashes generated in the database ($2a$, accepted by the API's passlib bcrypt)
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+CREATE TEMP TABLE demo_keep AS SELECT min(id) AS id FROM users WHERE role = 'admin';
+DO $$ BEGIN
+  IF (SELECT id FROM demo_keep) IS NULL THEN RAISE EXCEPTION 'This company has no admin user'; END IF;
+END $$;
+DELETE FROM users WHERE id <> (SELECT id FROM demo_keep);
 SELECT setval('users_id_seq', (SELECT max(id) FROM users));
 
 -- ── Users ────────────────────────────────────────────────────────────────
 INSERT INTO users (email, hashed_pass, full_name, role, phone, department, branch, territory, language)
-SELECT v.email, (SELECT hashed_pass FROM users WHERE email='admin@demo.local'), v.name, v.role::user_role,
+SELECT v.email, crypt('demo1234', gen_salt('bf', 10)), v.name, v.role::user_role,
        v.phone, v.dept, 'Djibouti HQ', v.terr, v.lang
 FROM (VALUES
   ('manager@demo.local',    'Amina Hassan',     'manager',    '+253 77 10 10 01', 'Operations', NULL,        'en'),
@@ -33,7 +40,7 @@ FROM (VALUES
 
 UPDATE users SET gender = CASE WHEN email IN ('manager@demo.local','hr@demo.local','sup.south@demo.local','kadra@demo.local',
                                                'samira@demo.local','nasra@demo.local') THEN 'female' ELSE 'male' END
-WHERE email <> 'admin@demo.local';
+WHERE id <> (SELECT id FROM demo_keep);
 
 UPDATE users e SET supervisor_id = s.id FROM users s
 WHERE e.role='field_employee' AND s.role='supervisor' AND s.territory = e.territory;
@@ -276,7 +283,7 @@ SELECT h.id, e.id FROM users h, users e WHERE h.role = 'hr' AND e.role = 'field_
 
 -- ── Customer portal users ────────────────────────────────────────────────
 INSERT INTO customer_users (client_id, email, hashed_pass, full_name)
-SELECT c.id, v.email, (SELECT hashed_pass FROM users WHERE email='admin@demo.local'), v.name
+SELECT c.id, v.email, crypt('demo1234', gen_salt('bf', 10)), v.name
 FROM (VALUES ('Heron Hotel & Suites', 'heron@customer.local', 'Ali Mahamoud'),
              ('Plateau Pharmacy',     'pharmacy@customer.local', 'Dr. Hawa Said')) v(client, email, name)
 JOIN clients c ON c.name = v.client;
